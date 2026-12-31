@@ -185,3 +185,95 @@ test("R07 只暂缓指定项目，闲聊和转述不拦卡，暂缓后旧批准�
   expect(core.gate.approve(1)).toBe(false);
   expect(core.gate.row(2).state).toBe("card");
 });
+
+test("R16 主人承诺暂未识别到对端时留复查，不猜收件人", async () => {
+  b = await bench();
+  const { core } = b, db = core.store;
+  const t = await b.turn("feed", "明早把样片给你");
+  const [sourceId] = recordFacts(db,[fact("unknown", t.mails[0].body, {
+    origin: "owner", direction: "outgoing", actorKey: "local", recipientKey: null,
+  })],{ inboxIds: [t.mails[0].id] });
+  const result = await change({ sourceId, operation: "track", goal: "给样片", dueWords: "明早" });
+  expect(result).toContain("核对当事人");
+  expect(db.get("select next_at from matters")?.next_at).toBeGreaterThan(b.clock.now());
+  expect(db.all("select * from matter_obligations")).toHaveLength(0);
+  expect(core.gate.open()).toHaveLength(0);
+});
+
+test("R16 对方的承诺记录为等对方，只能用来自同账号当事人的履约核销", async () => {
+  const { db, sourceId } = await start("明早把样片给你");
+  await change({ sourceId, operation: "track", goal: "等张三给样片", waitingForPeer: true });
+  expect(db.get("select responsible_key from matter_obligations")?.responsible_key).toBe("fake:张三");
+  const matterId = db.get("select canonical_id from matter_refs")!.canonical_id;
+  for (const actorKey of ["fake:李四", "fake:张三"]) {
+    const t = await b.turn("other", "这是样片", { name: actorKey.slice(5) });
+    const [sourceId] = recordFacts(db,[fact(actorKey,t.mails[0].body,{ actorKey })],{ inboxIds:[t.mails[0].id] });
+    await change({ matterId, sourceId, operation: "fulfilled" });
+    expect(db.get("select state from matters")!.state).toBe(actorKey === "fake:张三" ? "closed" : "open");
+  }
+  expect(b.world.effects()).toHaveLength(0);
+});
+
+test("R53 普通问答也要按分句逐张确认，批准其一不能撤销另一张", async () => {
+  const { db, core, sourceId } = await start("几点开会。会议室在哪");
+  for (const [segmentId,goal] of [["1","说时间"],["2","说地点"]])
+    await change({ sourceId, segmentId, goal, operation:"track" });
+  const obs = () => db.all("select id,progress from matter_obligations order by rowid");
+  for (const [i, ob] of obs().entries()) {
+    await use("draft_reply",{ obligationId: ob.id, text: "请确认", reply_text: i ? "A会议室" : "15点" });
+  }
+  expect(core.gate.open().map(g => g.state)).toEqual(["card","card"]);
+  expect(b.world.effects()).toHaveLength(0);
+  expect(core.gate.approve(2)).toBe(true);
+  await b.settle(); core.tick();
+  expect(obs().map(o => o.progress)).toEqual(["pending","notified"]);
+  expect(core.gate.approve(1)).toBe(true);
+  await b.settle(); core.tick();
+  expect(b.world.effects()).toHaveLength(2);
+  expect(db.get("select state from matters")!.state).toBe("closed");
+});
+
+test("R06 主人采纳新范围或暂停后，不准启动旧版派活卡", async () => {
+  const { db, core, sourceId } = await start();
+  const t = core.loop.current!;
+  await change({ sourceId, operation: "track", goal: "发布开发环境" });
+  core.requester.bindTurn(t);
+  const matterId = db.get("select canonical_id from matter_refs")!.canonical_id;
+  db.insert("grants", { action: "job_code", kind: "once", state: "card", cause: JSON.stringify({ from: "other", turn: t.id,
+    mails: [t.mails[0].id] }), args: JSON.stringify({ task: "发布开发环境", then: "deploy" }),
+    created_at: b.clock.now(), updated_at: b.clock.now() });
+  await b.turn("owner", "改成只检查版本，别发了");
+  await change({ operation: "adopt", matterId, goal: "只查版本" });
+  expect(core.gate.approve(1)).toBe(false);
+  expect(b.world.effects()).toHaveLength(0);
+});
+
+test("R03 已核实通知只撤对应草稿，不误撤同人另一项通知", async () => {
+  const { db, core, accept, sourceId } = await start("请部署 DEV。请部署 STAGING");
+  for (const [segmentId,environment] of [["1","DEV"],["2","STAGING"]])
+    await change({ sourceId, segmentId, environment, goal: "部署 "+environment, operation:"track" });
+  const obs = () => db.all("select id,progress from matter_obligations order by rowid");
+  for (const [i, ob] of obs().entries()) {
+    const text = i ? "STAGING" : "DEV";
+    await accept(17+i,"部署 " + text);
+    await use("draft_reply",{ obligationId: ob.id, text: "请确认", reply_text: "已部署 "+text });
+  }
+  const matterId = db.get("select canonical_id from matter_refs")!.canonical_id;
+  const t = await b.turn("feed","DEV 已部署，请验收");
+  const [notice] = recordFacts(db,[fact("done",t.mails[0].body,{ actorKey:"local",recipientKey:"fake:张三",
+    direction:"outgoing",origin:"owner",occurredAt:b.clock.now()+1000 })],{ inboxIds:[t.mails[0].id] });
+  await change({ matterId, sourceId: notice, operation:"notify", obligationId:obs()[0].id });
+  expect(core.gate.approve(1)).toBe(false);
+  expect(core.gate.approve(2)).toBe(true);
+  await b.settle(); core.tick();
+  expect(b.world.effects()).toHaveLength(1);
+  expect(db.get("select state from matters")!.state).toBe("closed");
+});
+
+test("R03 主人的旧版本通知、未完成的口头承诺均不能抵销部署交付", async () => {
+  const { db, accept, owner } = await start();
+  await accept();
+  await owner("DEV 已部署，版本是 " + "b".repeat(40));
+  expect(db.get("select progress from matter_obligations")!.progress).toBe("delivered");
+  expect(db.get("select state from matters")!.state).toBe("open");
+});
