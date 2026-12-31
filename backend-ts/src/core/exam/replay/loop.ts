@@ -170,6 +170,21 @@ export async function replayLoop(rows: Rows, choices: LoopDecision[], options: O
     if (mappings.length!==1) return {reason:mappings.length ? "ambiguous" as const : "no-task" as const};
     return {target,task:mappings[0].id};
   }
+  // 群中主人自己说的话没有收件人，不能据此产生任何外发或替人作答的责任。
+  function personalNote({i,sourceId}:Source, parent:number|undefined) {
+    if (!parent || parent>=i || !rows[parent-1]) return false;
+    const {line}=rows[i-1], hints=line.hints;
+    if (line.chat.type!=="group" || !line.is_self || hints.delegated || hints.quoted || hints.quoted_open_id ||
+        hints.quoted_message_id || hints.at_all || Array.isArray(hints.mention_keys) && hints.mention_keys.length) return false;
+    return !!db.get(`select 1 from source_events s join source_events prior
+      on prior.source=s.source and prior.account_key=s.account_key and prior.chat_key=s.chat_key
+      and prior.actor_key=s.actor_key and prior.kind='chat' and prior.origin='owner' and prior.direction='outgoing'
+      and prior.unavailable is null and prior.occurred_at<=s.occurred_at
+      left join source_parts x on x.source_id=s.id
+      where s.id=? and s.kind='chat' and s.origin='owner' and s.direction='outgoing' and s.recipient_key is null
+      and s.unavailable is null and x.reply_to is null and prior.native_id=?`,sourceId,rows[parent-1].line.id);
+  }
+
   function *perform(turn:Turn, source:Source, a:LoopAction, repair=false): Generator<Step,void,Reply> {
     const { i,sourceId }=source;
     const progress:Work={i,kind:a.kind,turn:turn.id,...(repair?{repair:true}:{})};
@@ -222,7 +237,27 @@ export async function replayLoop(rows: Rows, choices: LoopDecision[], options: O
       const list = prior ? db.all<{mid:string; id:string}>(`select lower(hex(o.matter_id)) mid,o.id from matter_obligations o
         join source_events s on s.id=o.request_id where s.source='dingtalk' and s.native_id=? and s.unavailable is null order by o.rowid`,prior.line.id) : [];
       const ob = a.parentItem ? list[a.parentItem-1] : list.length===1 ? list[0] : undefined;
-      if (!ob) return fail("respond-target", list.length>1 ? "ambiguous" : "no-task");
+      if (!ob) {
+        fail("respond-target", list.length>1 ? "ambiguous" : "no-task");
+        if (!repair && !attemptedRepair.has(i) && list.length===0 && personalNote(source,a.parent)) {
+          attemptedRepair.add(i);
+          const error=problems.at(-1)!, before=actions.length, fixes=plan.get(i)?.repair ?? [];
+          // 不自行猜测下一步。一次独立复判最多登记一条仅供本人跟进的承诺。
+          const fix=fixes[0];
+          if (fixes.length===1 && (fix.kind==="follow" || fix.kind==="promise" && !fix.environment && !fix.independent)) {
+            const counts=()=>["matter_obligations","jobs","grants"].map(n).join("/");
+            const guard=counts();
+            yield* perform(turn,source,fix,true);
+            const applied=actions[before];
+            if (counts()!==guard || fix.kind==="promise" && findings.get(applied)?.quality!=="internal") {
+              findings.set(applied,{quality:"blocked",reason:"unknown-recipient"});
+              problems.push({i,turn:turn.id,stage:"internal-only",reason:"unknown-recipient"});
+            }
+          }
+          interceptions.set(progress,{error,fixes:actions.slice(before)});
+        }
+        return;
+      }
       const result = yield {name:"update_matter",args:{operation:"respond",sourceId,matterId:"matter:v1:"+ob.mid,obligationId:ob.id,reason:a.topic}};
       if (!result.ok || !db.get("select 1 from matter_obligations where lower(hex(matter_id))=? and id=? and progress='responded'",ob.mid,ob.id)) fail("respond", result.ok ? "unlinked" : reasonOf(result.text));
       else { responded.push(i); findings.set(progress,{quality:"responded",reason:"verified"}); }
