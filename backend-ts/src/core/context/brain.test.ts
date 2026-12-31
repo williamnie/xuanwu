@@ -93,10 +93,10 @@ test("R44 服务商说装不下：缩小再试一次，不算模型出错；还�
   await sim.advance("2027-03-08T21:30");
   expect(sent).toHaveLength(10);
   expect(sim.said().at(-1)).toMatchObject({ how: "system" });
-  expect(core().store.get("select state from inbox order by id desc limit 1")!.state).toBe("scheduled");
+  expect(core().store.get("select state from inbox order by id desc limit 1")!.state).toBe("oversize");
   // 换了模型就接着办。
   more(say("换了模型答的"));
-  core().options.brain = { ...brain };
+  core().options.brain = { ...brain, model: { ...brain.model, contextWindow: 400_000 } };
   core().loop.kick();
   await core().idle();
   expect(sim.said().at(-1)!.text).toBe("换了模型答的");
