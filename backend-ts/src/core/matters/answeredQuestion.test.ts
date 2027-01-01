@@ -195,3 +195,19 @@ test("补充中有真正的新要求不能当作会前闲聊 "+line,async()=>{
   expect(await x.use("update_matter",{operation:"respond",...x.args(answer.id),reason:"无法确认"})).toContain("没做");
   expect(x.current().next_kind).toBe("ask_owner");
 });
+
+for(const [extra,canClose] of [["今天再看仍是同一个结果",true],["明天别开会了",false],["顺便处理另一个故障",false]] as const)
+test("约定沟通被旧话题引用和分条故障描述打断 "+extra,async()=>{
+  const x=await fixture({text:"先讲解新方案，还是先修问题？",choices:["先改 bug，稍后再讨论","先讲解方案，讲完再修问题"],about:"沟通次序"});
+  const earlier=await x.say("还出现提示吗？");
+  x.db.run("update source_events set occurred_at=? where id=?",x.req.f.occurredAt-100,earlier.id);
+  await x.say("没有",false,{replyTo:evidence(earlier.f)});
+  await x.say("行，等我找个设备");
+  await x.say("上次开始一直没有进展",false);
+  await x.say(extra,false);
+  const answer=await x.say("OK，开始吧");
+  const hints=answeredQuestionHints(x.core,answer.t);
+  expect(hints.length>0).toBe(canClose);
+  expect(x.current().next_kind).toBe("ask_owner");
+  expect(x.db.all("select id from grants")).toEqual([]);
+});
