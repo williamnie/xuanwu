@@ -3,6 +3,7 @@ import { mixedRiskTool } from "./perception/chat/mixedRisk.ts";
 import { assertEngineeringScope } from "./matters/engineeringScope.ts";
 import { bindDraft, prepareDraft } from "./matters/delivery.ts";
 import { replyProgress } from "./matters/replyProgress.ts";
+import { claimOriginal, currentOriginal, keepTracked, progressOnly } from "./matters/originals.ts";
 import { assertStopScope, sameRequesterTodo } from "./authority.ts";
 import { checkQuestion, bindQuestion, ownerChoiceKey } from "./ownerDecision.ts";
 import { guideJob, GuideSchema, updateMatter, UpdateSchema } from "./matters/update.ts";
@@ -142,7 +143,7 @@ export function buildTools(core: Core, helper?: Helper): ToolDefinition[] {
     }),
     tool("save_todo", "新建或更新待办。外部来信需要主人选择时直接用 ask_owner，不要重复记提问待办。省略的字段沿用原值。下次复查、个人响铃和最晚答复各自独立。", Type.Object({
       id: O("更新哪一件，例如 T3；新建就不填"),
-      sourceId: Type.Optional(Type.Integer({ minimum: 1, description: "已登记的 E 原件号。合批多件时逐件指定，不能用别的会话" })),
+      sourceId: Type.Optional(Type.Integer({ minimum: 1, description: "当前来信的 E 原件号。合批多件时逐件指定，不能用别的会话。来信人直接提的新事会一起登记" })),
       title: O("几个字的名字，新建必填"),
       want: O("要的结果和要求，新建必填"),
       known: O("现在知道的情况，整段改写"),
@@ -172,9 +173,12 @@ export function buildTools(core: Core, helper?: Helper): ToolDefinition[] {
         throw new Refused("还没有提问，也没有保存这条待办。请直接用 ask_owner 或 tell_owner 的 choose 提问一次，选项和待办会一起保存。没有可选项用 only_owner_knows");
       const existing = core.requester.reusedTodo(turn, args.sourceId, id);
       if (existing !== undefined) return did(turn, `沿用原待办 T${existing}，已记到原请求，继续跟进`);
-      const bound = core.requester.forTodo(turn, args.sourceId, id);
-      const fields = bound.todoSource ? { ...args, sourceId: bound.todoSource } : args;
-      const saved = core.todos.saveFromTool(id, fields, bound);
+      const noting = id !== undefined && progressOnly(core, turn, id, args);
+      const saved = keepTracked(turn, () => store.tx(() => {
+        if (id === undefined && args.sourceId !== undefined) claimOriginal(core, turn, args.sourceId, args.title);
+        const bound = noting ? turn : core.requester.forTodo(turn, args.sourceId, id);
+        return core.todos.saveFromTool(id, bound.todoSource ? { ...args, sourceId: bound.todoSource } : args, bound);
+      }));
       if (id === undefined && saved.who === "agent" && saved.state === "open") core.changes?.chat.newTodo(turn, saved.id);
       const text = did(turn, t => t("{0}待办 T{1} {2}：{3}", t(id ? "更新" : "记下"), saved.id, saved.title,
         saved.state === "open" ? saved.nextStep ?? saved.day ?? saved.title : t(saved.state === "done" ? "办完了" : "停了")));
@@ -252,7 +256,7 @@ export function buildTools(core: Core, helper?: Helper): ToolDefinition[] {
       when: Type.Optional(oneOf(["now", "next_report", "later", "skip"], "默认 now。原请求不必回也不用打扰主人，填 just_fyi 和 skip。看板进展可选 later 在 at 再看、skip 不说；next_report 非看板留到早晚汇报，看板只留到下次巡视再判断")),
       at: O("看板 later 时由你定下次复查时间，YYYY-MM-DD HH:mm，不会定时把原话发出去"),
       issues: reportIds,
-      sourceId: Type.Optional(Type.Integer({minimum:1,description:"来信合批有不同事项时，按已登记的当前原件 E 编号分开提问"})),
+      sourceId: Type.Optional(Type.Integer({minimum:1,description:"当前来信的 E 原件号。合批有不同事项时，提问、拟稿、告知都按它分开"})),
       obligationId: O("单项回复用原件记录中的责任编号"),
       obligationIds: Type.Optional(Type.Array(Type.String({ minLength: 1 }), { minItems: 2, maxItems: 8, uniqueItems: true, description: "合并回复同一请求的多项交付，逐项列出责任编号" })),
     }), (input, turn) => {
@@ -267,10 +271,13 @@ export function buildTools(core: Core, helper?: Helper): ToolDefinition[] {
       if (turn.from === "owner") throw new Refused("这是主人的回合，把要说的写在最后的回话里就行");
       const choosing = args.reply === "choose", ready = args.reply === "draft";
       const board = core.issueReports.applies(turn);
-      if (args.sourceId!==undefined && (!choosing || board || args.issues || !["other","feed"].includes(turn.from)))
-        throw new Refused("只有当前来信的独立问题可以指定原件编号");
+      if (args.sourceId !== undefined) {
+        if (board || args.issues) throw new Refused("看板的事按 issues 编号说，去掉 sourceId");
+        currentOriginal(core, turn, args.sourceId);
+        if (ready && turn.from !== "other") throw new Refused("这不是别人的来信，不能指定原件拟回信");
+      }
       const question = choosing && (board || args.issues) ? core.issueReports.question(turn, args.issues) : undefined;
-      const request = turn.from === "other" && ready ? core.requester.direct(turn, args.obligationId, args.obligationIds)
+      const request = turn.from === "other" && ready ? core.requester.direct(turn, args.obligationId, args.obligationIds, args.sourceId)
         : core.requester.one(turn, args.issues, args.obligationId, args.obligationIds);
       const draft = ready && request ? core.requester.draft(turn, request, args.reply_text ?? "") : undefined;
       const way = draft ?? (turn.from === "other" ? replyWay(turn, args.reply_text ?? "") : undefined);
@@ -298,7 +305,7 @@ export function buildTools(core: Core, helper?: Helper): ToolDefinition[] {
       if (args.reply === "wants_action" && (turn.from === "other" || theirs) && !gate.cardFor(turn) && !gate.grantsOf(turn).length) throw new Refused("还没有卡，主人没有东西可点。先把要做的那个动作交上去，会出卡，他点了才做。这段话他还没看到，交完再说一遍：什么事、你查到了什么、什么时候之前");
       if (ready && request && turn.from !== "other" && args.when && args.when !== "now") throw new Refused("有草稿就现在给主人确认；想晚些决定就只安排复查。");
       // 同一事务核实看板、出卡和记下回话决定，任何一步失败都不把半条汇报留给主人。
-      const result = store.tx(() => {
+      const result = keepTracked(turn, () => store.tx(() => {
         const decision = args.when === "later" ? future(core, args.at ?? "") : args.when === "next_report" ? core.nextPatrol() : args.when ?? "now";
         const later = !board && args.when === "next_report" && !ready && !choosing && !gate.cardFor(turn);
         if (report && decision === "now") {
@@ -307,16 +314,22 @@ export function buildTools(core: Core, helper?: Helper): ToolDefinition[] {
         }
         if (choosing) {
           const direct = !question && (turn.from==="other" || turn.from==="feed");
-          const bound = direct ? core.requester.forTodo(turn,args.sourceId) : turn;
           const scope = question?.scope ?? request?.key ?? turn.mails.map(m => m.id);
+          const asked = (source: number) => ownerChoiceKey([scope,source,args.about?.trim()],args.text,choices);
+          if (direct && args.sourceId !== undefined) {
+            // 问过的先认出来，不为一条重复的提问多登记一次。
+            if (!checkQuestion(core, asked(args.sourceId))) return "这个决定已经问过，不重复打扰";
+            claimOriginal(core, turn, args.sourceId);
+          }
+          const bound = direct ? core.requester.forTodo(turn,args.sourceId) : turn;
           // 一封来信里可能有多道同标题、同选项的问题。只有问题正文和原件都一致才合并。
-          const key = direct && bound.todoSource !== undefined ? ownerChoiceKey([scope,bound.todoSource,args.about?.trim()],args.text,choices)
+          const key = direct && bound.todoSource !== undefined ? asked(bound.todoSource)
             : ownerChoiceKey(scope, args.text, choices, args.about);
           if (!checkQuestion(core, key, question)) return "这个决定已经问过，不重复打扰";
           const todo = ask(core, bound, args.text, choices, args.about);
           bindQuestion(core, key, todo.id, question);
         }
-        if (request && ready) core.requester.bindTurn(turn);
+        if (request && ready) core.requester.bindTurn(turn, undefined, request.source);
         let line: string;
         if (report) line = core.issueReports.decide(turn, ready ? [request!.issue!] : args.issues, decision, args.text, ready);
         else {
@@ -328,14 +341,16 @@ export function buildTools(core: Core, helper?: Helper): ToolDefinition[] {
         const card = ready ? gate.request(way!.action, way!.args, turn, request ?
           { todo: request.todo, ask: "请确认回给" + request.origin.name + "的内容", reply: draft?.reply } : {}).replace(UNSAID, SEEN) : "";
         if (plan) bindDraft(core, plan, turn, way!.action, previous);
+        // 指明了说的是哪条原件，就把关系记下来，不当没看见。
+        if (args.sourceId !== undefined) journal.add("mark", { text: "told:E" + args.sourceId, status: args.reply, turn: turn.id });
         if (request && args.reply && (!report || typeof decision !== "number")) core.requester.decide(turn, request, args.reply);
         return [did(turn, line), card, choosing ? "他点了哪个会另外来信，这件事先到这里" : ""].filter(Boolean).join("\n");
-      });
+      }));
       core.changed();
       return result;
     }, false)).map(def => {
       // 兼容旧版 tell_owner，专门入口只发送本操作实际需要的参数。
-      const fields = def.name === "draft_reply" ? ["text", "reply_text", "issues", "obligationId", "obligationIds"]
+      const fields = def.name === "draft_reply" ? ["text", "reply_text", "issues", "sourceId", "obligationId", "obligationIds"]
         : def.name === "ask_owner" ? ["text", "choices", "about", "issues", "sourceId"]
         : def.name === "schedule_review" ? ["issues", "at"] : undefined;
       if (!fields) return def;

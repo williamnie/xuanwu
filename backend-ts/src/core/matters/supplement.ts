@@ -117,6 +117,14 @@ export function supplement(core:Core, turn:Turn, f:ChatFact, sourceId:number, ar
   const db=core.store, mid=matterKey(id);
   return db.sqlite.transaction(()=>{
     const row=db.get("select * from matters where id=? and state='open' and rev=?",mid,args.rev!);
+    const now=row ? undefined : db.get("select rev from matters where id=? and state='open'",mid);
+    // 版本号只说给同一会话里的同一个人，别的事一律不透露。
+    if (now && readableRequest(core,mid) && current(core,turn,f,sourceId) && db.get(`select 1 from matter_obligations where matter_id=?
+      and json_extract(beneficiary_key,'$.source')=? and json_extract(beneficiary_key,'$.accountKey')=? and json_extract(beneficiary_key,'$.chatKey')=?
+      and json_extract(beneficiary_key,'$.recipientKey')=?`,mid,f.source,f.accountKey,f.chatKey,person(f)??null))
+      throw new Refused("这件事现在是第 "+now.rev+" 版，核对后用 rev="+now.rev+" 再补充");
+    if (row && db.get("select 1 from matter_events where matter_id=? and source_id=?",mid,sourceId))
+      throw new Refused("E"+sourceId+" 已经在这件事里，不用再补充，接着办就行");
     if (!row || !readableRequest(core,mid) || !current(core,turn,f,sourceId) || args.segmentId && !f.segments?.some(s=>s.id===args.segmentId && s.text.trim()))
       throw new Refused("请核实当前原件、原事项和版本");
     const snap=loadMatter(db,id);

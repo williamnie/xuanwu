@@ -3,6 +3,7 @@ import { loadMatter } from "./matters/integration.ts";
 import { linkMatter, matterKey } from "./matters/store.ts";
 import { reusedTodo } from "./matters/ownerFollowup.ts";
 import { ownerSource, updateMatter } from "./matters/update.ts";
+import { replyTarget } from "./matters/originals.ts";
 import type { Core } from "./core.ts";
 import type { Mail } from "./inbox.ts";
 import type { Cause } from "./gateRows.ts";
@@ -18,6 +19,8 @@ interface Request {
   issue?: number;
   obligationId?: string;
   obligationIds?: string[];
+  /** 已核实并登记过责任的当前原件。 */
+  source?: number;
 }
 
 // 原请求人只从程序收到的信取。授权、任务标题、模型写的姓名或待办号都不是收件凭据。
@@ -42,13 +45,19 @@ export class Requester {
     return last;
   }
 
-  direct(turn: Turn, obligationId?: string, obligationIds?: string[]): Request | undefined {
-    const origin = this.incoming(turn);
-    if (!origin) return;
-    const key = "direct:" + origin.id + (obligationId ? ":" + obligationId : "");
+  direct(turn: Turn, obligationId?: string, obligationIds?: string[], sourceId?: number): Request | undefined {
+    const last = this.incoming(turn);
+    if (!last) {
+      if (sourceId !== undefined) throw new Refused("这一轮不是同一个人在同一会话里的来信，不能指定原件拟回信");
+      return;
+    }
+    const picked = sourceId === undefined ? undefined : replyTarget(this.core, turn, sourceId, obligationId, obligationIds);
+    const origin = picked?.mail ?? last, source = picked?.source;
+    obligationId = picked?.obligationId ?? obligationId;
+    const key = "direct:" + origin.id + (obligationId ? ":" + obligationId : source && obligationIds ? ":" + [...obligationIds].sort().join("+") : "");
     const route = this.route(origin, "");
     if (route?.context && !this.seen.get(turn)?.has(key)) this.seen.set(turn, new Map([[key, route.context.version]]));
-    return { origin, key, obligationId, obligationIds };
+    return { origin, key, obligationId, obligationIds, source };
   }
   private ownerMatter(turn: Turn) {
     if (turn.from !== "owner" || turn.job || turn.hand || turn.void || !turn.mails.length) return;
@@ -67,13 +76,13 @@ export class Requester {
 
   /** 过关以后可能隔很久才开工，记下实际交动作时的来源。 */
   reusedTodo(turn: Turn, source?: number, todo?: number) { return reusedTodo(this.core, turn, source, todo); }
-  bindTurn(turn: Turn, todo?: number) {
+  bindTurn(turn: Turn, todo?: number, source?: number) {
     if (turn.step?.startsWith("job_")) {
       if (turn.unresolvedSources?.size && !todo) throw new Refused("先核对原申请，不能重复派工");
       const pending = this.reusedTodo(turn, undefined, todo);
       if (pending) throw new Refused("这条答复已由 T" + pending + " 跟进，不要重复派工");
     }
-    const target = this.core.chain.selection(turn, undefined, todo);
+    const target = this.core.chain.selection(turn, source, todo);
     const origin = target ? (target.personal ? undefined : target.mail) : this.incoming(turn) ?? this.one(turn)?.origin;
     if (target) {
       if (!target.personal || turn.from === "feed") this.bindOwner(target, "inbox", target.mail.id);

@@ -229,6 +229,13 @@ export class MatterChain {
     }
   }
 
+  /** 这条原件所在的同一会话里，和来信人还没了结的事。拒绝时给主脑核对，不代它选。 */
+  relatedTo(mail: Mail, f: ChatFact, sourceId: number) {
+    const lines=new Set<string>(), peer=f.origin==="owner" ? f.recipientKey : f.actorKey;
+    if (peer && f.chatKey && !peer.startsWith("name:")) this.candidates(lines,{source:f.source,accountKey:f.accountKey,chatKey:f.chatKey,peer,mail,f,sourceId});
+    return [...lines];
+  }
+
   /** 同账号同会话内只展示原件和当前版本已核实的关联。附带旧引用时不能靠时间猜归属。 */
   private candidates(lines:Set<string>, input:{source:string;accountKey:string;chatKey:string;peer:string;mail:Mail;f?:ChatFact;sourceId?:number}) {
     if (lines.size>=8) return;

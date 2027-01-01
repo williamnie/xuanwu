@@ -16,6 +16,7 @@ import { retireAnsweredQuestion } from "./answeredQuestion.ts";
 import { supplement } from "./supplement.ts";
 import { continueRelease } from "./releaseFollowup.ts";
 import { continueOwner } from "./ownerFollowup.ts";
+import { listOriginals } from "./originals.ts";
 import { businessPause, businessResume } from "../stop.ts";
 
 const text = Type.String({ minLength: 1, maxLength: 300 });
@@ -70,12 +71,12 @@ function sourceOf(core: Core, turn: Turn, args: Args) {
     return ownerSource(core, turn);
   }
   const id = args.sourceId;
-  if (!id) throw new Refused("请指明当前来信的原件编号");
+  if (!id) throw new Refused(`请指明当前来信的原件编号。${listOriginals(core,turn)}`);
   const row = core.store.get(`select s.*,p.segments,p.reply_to from source_events s left join source_parts p on p.source_id=s.id
     where s.id=? and s.kind='chat' and s.unavailable is null and not exists (select 1 from source_events x where x.source=s.source
       and x.account_key=s.account_key and x.kind=s.kind and x.native_id=s.native_id and x.id>s.id)`, id);
   if (!row || !turn.mails.some(m => core.store.get("select 1 from source_inbox where inbox_id=? and source_id=?", m.id, id)))
-    throw new Refused("这条原件不属于当前来信或已失效");
+    throw new Refused(`这条原件不属于当前来信或已失效。${listOriginals(core,turn)}`);
   const f = readChat(core, row);
   if (f.unavailable || turn.mails.some(m => m.channel === "承诺复查") && !f.text.trim())
     throw new Refused("来源已不可用，不能据此推进事项");
@@ -145,7 +146,10 @@ function verifyWaiver(core: Core, id: string, rev: number, f: ChatFact, ob: Obli
     throw new Refused("没有指向这项结果的免回依据，请核对具体版本或原请求");
 }
 
-export function updateMatter(core: Core, turn: Turn, args: Args) {
+export function updateMatter(core: Core, turn: Turn, input: Args) {
+  // 没勾的选项和没填一样，不能当成要改责任。
+  const { waitingForPeer, independent, ...rest } = input;
+  const args: Args = { ...rest, ...(waitingForPeer ? { waitingForPeer } : {}), ...(independent ? { independent } : {}) };
   const result = core.store.sqlite.transaction(() => apply(core, turn, args)).immediate();
   if (args.sourceId && ["track","respond","ignore","supplement"].includes(args.operation)) turn.unresolvedSources?.delete(args.sourceId);
   if (typeof result === "string") return result;
@@ -168,8 +172,8 @@ function apply(core: Core, turn: Turn, args: Args) {
       [args.goal,args.environment,args.project,args.dueWords,args.checkAt,args.waitingForPeer,args.independent].some(v=>v!==undefined)))
     throw new Refused("核对已回答的沟通问题只用 respond、原件、事项、版本和责任编号");
   if (op === "supplement") {
-    if ([args.goal,args.environment,args.project,args.dueWords,args.checkAt,args.waitingForPeer,args.independent].some(v => v !== undefined))
-      throw new Refused("补充资料不能同时变更目标、责任或复查时间");
+    const extra = (["goal","environment","project","dueWords","checkAt","waitingForPeer","independent"] as const).filter(k => args[k] !== undefined);
+    if (extra.length) throw new Refused("补充资料不能同时变更目标、责任或复查时间，去掉 " + extra.join("、"));
     return { text: supplement(core,turn,f,sourceId,args) };
   }
   if (op === "ignore") {
@@ -197,7 +201,13 @@ function apply(core: Core, turn: Turn, args: Args) {
   const id = args.matterId ?? (references.length ? "matter:v1:" + references[0].id : "source:" + sourceId);
   const key = matterKey(id);
   const old = db.get("select state,goal,rev from matters where id=?", key);
-  if (!old && (args.matterId || op !== "track" || !args.goal?.trim())) throw new Refused("新事项需要原消息和明确目标");
+  if (!old && !args.matterId && op !== "track") {
+    const mail = turn.mails.find(m => db.get("select 1 from source_inbox where inbox_id=? and source_id=?",m.id,sourceId));
+    const related = mail && turn.from !== "owner" ? core.chain.relatedTo(mail,f,sourceId) : [];
+    throw new Refused(`E${sourceId} 还没归到哪件事，${op} 要填 matterId。` +
+      (related.length ? "同一会话在办的：\n" + related.join("\n") + "\n" : "同一会话没有在办的事，") + "都不涉及就用 ignore，是新的事用 track 加 goal");
+  }
+  if (!old && (args.matterId || !args.goal?.trim())) throw new Refused("新事项需要原消息和明确目标");
   if (args.rev && args.rev !== (old?.rev ?? 1)) throw new Refused("事项版本已变化，请重新核对");
   const owner = turn.from === "owner", directNotice = f.origin === "owner" && (op === "respond" || op === "notify");
   const who = f.origin === "owner" ? f.recipientKey : f.actorKey;

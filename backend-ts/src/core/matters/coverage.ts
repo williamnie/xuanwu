@@ -9,7 +9,7 @@ import { readableRequest } from "./supplement.ts";
 import { redactSensitiveText } from "../../util/redact.ts";
 
 /** 无编号时，只把明确的请求或验收目标升为阻止自动结单的核对项。 */
-function requestLine(raw:string,criteria:boolean) {
+export function requestLine(raw:string,criteria:boolean) {
   const s=raw.trim().replace(/^@[^\s]+\s+/u,"").replace(/^(?:验收|通过)(?:标准|条件|要求|目标)?\s*[:：]\s*/u,"");
   if (/^(?:补充说明|背景|备注|截图|附件|示例|上次|上版|之前|我已|昨天|已完成|已处理|无需|不用|暂不|已经)/u.test(s)) return false;
   if (/^(?:请(?:你|您)?|麻烦(?:你|您)?|劳烦|烦请|帮(?:我|忙|我们)|需要你|希望你|务必|必须|要求|[Pp]lease\s+).+/u.test(s)) return true;
