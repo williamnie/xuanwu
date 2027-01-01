@@ -5,6 +5,7 @@ import { printOf } from "../gateRows.ts";
 import { subjectVersion } from "../subjects.ts";
 import type { Conversation, Judgment } from "./contracts.ts";
 import { prepareDraft } from "./delivery.ts";
+import { onlyAsksWhich } from "./draftScope.ts";
 import { loadMatter, proposeReply } from "./integration.ts";
 import { materialsOf } from "./sources.ts";
 
@@ -165,4 +166,11 @@ test("不是在问、说了结果，或者简单问了也过不去的，不提�
   expect(message({ origin: x.origin })).toMatch(retry);
   x.db.insert("matter_obligations", { ...x.db.get("select * from matter_obligations")!, id: "another", deliverable_key: "another" });
   expect(message({ origin: x.origin, obligationId: String(x.db.get("select id from matter_obligations where id!='another'")!.id) })).not.toMatch(retry);
+});
+
+test("提示说写一个简单问题就行，平常的问法就得真能过；夹了别的意思的照样不过", () => {
+  const ok = ["要发布哪个版本？", "请问这次要发布的是哪个版本？", "你说的是哪个项目？", "你说的新版是哪个版本？", "新版是指哪个版本？", "麻烦确认一下是哪个版本？", "想确认下是哪个版本", "请确认要发布的版本是哪个？", "你要发的是哪个分支？", "请问你指的是哪个项目？", "这次要部署的版本号是多少？", "要发哪一版？", "请告诉我要发布哪个版本？", "分支名是什么？"];
+  const no = ["你说的哪个版本已经发了？", "你同意发哪个版本？", "哪个版本有问题？", "我要发哪个版本？", "我发布的是哪个版本？", "要删哪个分支？", "要发布哪个版本到生产？", "明天发哪个版本？", "要回滚到哪个版本？", "请确认版本", "请确认发布", "发布新版", "是要发布新版", "你要的是新版", "哪个版本由谁验收？", "要发哪个版本和哪个分支我都发"];
+  expect(ok.filter(one => !onlyAsksWhich(one))).toEqual([]);
+  expect(no.filter(one => onlyAsksWhich(one))).toEqual([]);
 });
