@@ -3,7 +3,7 @@ import { mixedRiskTool } from "./perception/chat/mixedRisk.ts";
 import { assertEngineeringScope } from "./matters/engineeringScope.ts";
 import { bindDraft, prepareDraft } from "./matters/delivery.ts";
 import { replyProgress } from "./matters/replyProgress.ts";
-import { claimOriginal, currentOriginal, keepTracked, progressOnly, soleOriginal } from "./matters/originals.ts";
+import { claimOriginal, currentOriginal, keepTracked, progressOnly, refuseMixedSuggestion, soleOriginal } from "./matters/originals.ts";
 import { assertStopScope, sameRequesterTodo } from "./authority.ts";
 import { checkQuestion, bindQuestion, ownerChoiceKey, sameQuestion, sameWords } from "./ownerDecision.ts";
 import { guideJob, GuideSchema, updateMatter, UpdateSchema } from "./matters/update.ts";
@@ -327,7 +327,7 @@ export function buildTools(core: Core, helper?: Helper): ToolDefinition[] {
             // 问过的先认出来，不为一条重复的提问多登记一次。
             if (!checkQuestion(core, asked(args.sourceId))) return "这个决定已经问过，不重复打扰";
             claimOriginal(core, turn, args.sourceId);
-          }
+          } else if (direct) refuseMixedSuggestion(core, turn);
           const bound = direct ? core.requester.forTodo(turn,args.sourceId) : turn;
           // 一封来信里可能有多道同标题、同选项的问题。只有问题正文和原件都一致才合并。
           const key = direct && bound.todoSource !== undefined ? asked(bound.todoSource)

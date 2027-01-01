@@ -32,14 +32,32 @@ export function soleOriginal(core: Core, turn: Turn) {
   return ids.size === 1 ? [...ids][0] : undefined;
 }
 
+/** 来信人的这条原件只是对一件还在办的事提了建议，没有单独的责任。返回是哪件事。 */
+function suggestedFor(core: Core, sourceId: number): string | undefined {
+  return core.store.get(`select lower(hex(m.id)) mid from matter_intents i join matters m on m.id=i.matter_id and m.rev=i.rev and m.state in ('open','paused')
+    join source_events s on s.id=i.source_id and s.origin='other' where i.source_id=? and i.operation='suggest'
+      and not exists(select 1 from matter_obligations o where o.request_id=s.id)`, sourceId)?.mid;
+}
+
+/** 没填编号的提问会按整封信去找归属。信里既有变更建议又有别的事时找不准，必须填明，不按人、标题或先后猜。 */
+export function refuseMixedSuggestion(core: Core, turn: Turn) {
+  if (turn.from !== "other") return;
+  const ids = [...new Set(originalsOf(core, turn).map(one => one.id))], idea = ids.find(id => suggestedFor(core, id));
+  if (idea === undefined) return;
+  const mid = suggestedFor(core, idea)!;
+  // 已略过的，和只归在同一件事里的，不会挂错。还没登记的说不准是什么，也要先分清。
+  const apart = ids.filter(id => !core.store.get("select 1 from source_events where id=? and analysis='ignored'", id) &&
+    core.store.all("select distinct lower(hex(matter_id)) mid from matter_events where source_id=?", id).map(row => row.mid).join() !== mid);
+  if (apart.length) throw new Refused(`这一轮有对已有事项的变更建议 E${idea}，还有 ${apart.slice(0, 4).map(id => "E" + id).join("、")}${apart.length > 4 ? " 等" : ""}，没填 sourceId 分不清问的是哪件。` +
+    `问别的事就填它自己的 sourceId；E${idea} 的建议先用 tell_owner（just_fyi，带 sourceId）告诉主人`);
+}
+
 /**
  * 对方只是建议改范围，还没成为单独的责任，不能拿它绑定提问或新待办。这里只说清下一步，不替它登记。
  * 这一轮还有别的原件时不能教它去掉编号，那样问题会挂到别的事上。
  */
 export function refuseSuggestion(core: Core, turn: Turn, sourceId: number) {
-  if (!core.store.get(`select 1 from matter_intents i join matters m on m.id=i.matter_id and m.rev=i.rev and m.state in ('open','paused')
-    join source_events s on s.id=i.source_id and s.origin='other' where i.source_id=? and i.operation='suggest'
-      and not exists(select 1 from matter_obligations o where o.request_id=s.id)`, sourceId)) return;
+  if (!suggestedFor(core, sourceId)) return;
   throw new Refused(`E${sourceId} 是对已有事项的变更建议，主人还没同意，不能拿它绑定提问或另建待办。` + (soleOriginal(core, turn) === sourceId
     ? "要主人决定，用 ask_owner，去掉 sourceId，写明原来是什么、对方想改成什么" : "先用 tell_owner（reply 填 just_fyi，带这个 sourceId）如实告诉主人原来是什么、对方想改成什么") + "。他定之前不改范围、不动手");
 }
