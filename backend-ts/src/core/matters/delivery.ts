@@ -13,7 +13,7 @@ import { advance, hasDraft, progress, settle } from "./lifecycle.ts";
 import { sameEvidenceBase as sameRequest } from "../communication/replies/evidence.ts";
 import { belongs, matchesTarget } from "./binding.ts";
 import { answeredByLooking } from "./readOnlyResult.ts";
-import { acknowledgement, checkDraftScope, claimsResult } from "./draftScope.ts";
+import { acknowledgement, checkDraftScope, claimsResult, mayClarify } from "./draftScope.ts";
 import { stillOwed } from "./pendingWork.ts";
 import { confirmed, reference, sameTarget } from "./decisions/evidence.ts";
 import { MATTER_VERSION, type AnswerBinding, type Conversation, type Obligation, type Basis, type Address, type DeliveryFact, type Fact, type Judgment, type ReplyBinding } from "./contracts.ts";
@@ -206,7 +206,9 @@ export function prepareDraft(core: Core, item: Request, text: string): Plan {
     if (hasDraft(db,id,ob.id)) throw new Refused("原动作尚未核清，请先查原回执");
     const delivery = facts.filter((f): f is DeliveryFact => f.kind === "delivery" && f.rev === rev &&
       ob.evidence.some(e => reference(e) === reference(f))).at(-1);
-    if ((item.job || ob.target || ids.length > 1) && !delivery) throw new Refused("交付尚未核实，请先确认实际结果和版本");
+    // 直接回来信人、只问清是哪个版本，不用等交付。卡照出，发出去也还欠着。
+    const clarifies = !delivery && !item.job && !item.issue && !item.todo && mayClarify(text, ob, snapshot.obligations, ids.length);
+    if ((item.job || ob.target && !clarifies || ids.length > 1) && !delivery) throw new Refused("交付尚未核实，请先确认实际结果和版本");
     const risk = sourceRisk(db,id,ob,delivery?.occurredAt ?? 0);
     if (risk) throw new Refused(risk);
     // 没有办成的凭据：可以问清楚、说进展，发出去也还欠着；说办好了就不出稿。
@@ -219,7 +221,7 @@ export function prepareDraft(core: Core, item: Request, text: string): Plan {
       throw new Refused("这次任务与交付不一致，请核对当前版本");
     const binding: ReplyBinding | AnswerBinding = { obligationId: ob.id, request: ob.request, rev,
       ...(delivery ? { purpose: "notify", delivery: evidence(delivery), attemptRef: delivery.attemptRef }
-        : { purpose: owed || acknowledgement(text) ? "respond" : "answer" }) };
+        : { purpose: clarifies ? "clarify" : owed || acknowledgement(text) ? "respond" : "answer" }) };
     parts.push({ job, deliveryId, delivery, fingerprint: subjectVersion(ob) });
     bindings.push(binding);
     changes.push({ obligationId: ob.id, request: ob.request, purpose: ob.deliverableKey, proposal: delivery ? "deliver" : "respond",
@@ -289,8 +291,8 @@ export function reconcileDrafts(core: Core) {
       if (!ob || current.rev !== r.rev || !sameTarget(ob.beneficiary, plan.address) || reference(ob.request) !== reference(binding.request)) continue;
       if (binding.purpose === "notify" && (!delivery || !belongs(binding,ob,current.rev,[delivery]) ||
         ob.evidence.filter(e => e.kind === "delivery").at(-1)?.nativeId !== delivery.nativeId)) continue;
-      if (binding.purpose !== "notify" && (ob.target || ob.progress === "delivered")) continue;
-      advance(db,plan.id,ob,binding.purpose === "respond" ? "responded" : "notified",evidence(receipt),"已核实发送回执 A" + r.id);
+      if (binding.purpose !== "notify" && (!!ob.target !== (binding.purpose === "clarify") || ob.progress === "delivered")) continue;
+      advance(db,plan.id,ob,["respond","clarify"].includes(binding.purpose) ? "responded" : "notified",evidence(receipt),"已核实发送回执 A" + r.id);
     }
     progress(db,plan.id,fact.id,"收到原稿回执，核对剩余责任",core.clock.now(),core.clock.now()+60000);
     settle(db,plan.id);

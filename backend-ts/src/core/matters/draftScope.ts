@@ -1,10 +1,39 @@
 import { releaseEnvironment } from "../packages/delivery/deploymentRead.ts";
 import { allowedClauses, releaseWords } from "../packages/delivery/releaseWords.ts";
 import { Refused } from "../turn.ts";
-import type { DeliveryFact } from "./contracts.ts";
+import type { DeliveryFact, Obligation } from "./contracts.ts";
 
 export function acknowledgement(text: string) {
   return /^(?:收到|我看看|好的?[，,。！! ]|我先|稍等|我会|(?:明早|晚点|稍后).{0,15}(?:给你|发你|回复|答复|交付|处理|回你))/.test(text.trim());
+}
+
+const noun = "(?:项目|仓库|分支|版本|提交|commit|tag)";
+const courtesy = /^(?:你好|您好|hi|hello|收到|谢谢|辛苦了?|请问|(?:我)?想?(?:确认|问|请教)一?下|麻烦(?:你|您)?(?:确认|说|告诉我)一?下)$/iu;
+const asks = [
+  new RegExp(`^(?:请问|那|你|您|这次|具体|是|要|想|需要|发布?|部署|上线?|更新|用)*(?:哪一?个|哪些|什么)${noun}(?:的)?(?:新版|版本|分支|代码)?(?:呢|呀|啊)?$`, "iu"),
+  new RegExp(`^(?:请问|那|这次|具体|的)*${noun}(?:号|名称?)?是?(?:多少|什么|哪一?个)(?:呢|呀|啊)?$`, "iu"),
+];
+// “是发 main”可能是在告诉对方，要有“是不是”“吗”或问号才算问。
+const guess = new RegExp(`^(?:请问|那|这次)*(是不是|是)(?:要|想)?(?:发布?|部署|上|用)?(?:最新的?)?[a-z0-9][\\w./-]*(?:的)?${noun}?(吗|么)?([？?])?$`, "iu");
+const places = /生产|正式|线上|测试|开发|预发|环境|prod|live|stag|dev|test|uat|qa/iu;
+
+/**
+ * 整段话只在问清是哪个项目、哪个版本。每个短句都得认得出，夹了承诺、结果、环境、时间或别的事就不算。
+ * 认不出的照旧要有核实过的交付，不放宽。
+ */
+export function onlyAsksWhich(text: string): boolean {
+  const parts = text.split(/[，,。；;！!\n]|(?<=[？?])/u).map(one => one.replace(/\s+/gu, "")).filter(Boolean);
+  const questions = parts.filter(one => !courtesy.test(one.replace(/[？?]$/u, "")));
+  return text.length <= 200 && !places.test(text) && questions.length > 0 && questions.every(one => {
+    const yes = guess.exec(one);
+    return yes ? yes[1] === "是不是" || !!yes[2] || !!yes[3] : asks.some(ask => ask.test(one.replace(/[？?]$/u, "")));
+  });
+}
+
+/** 问清版本的稿子要满足的全部条件。拟稿、核对和发送前都用这一份，光标个用途不算数。 */
+export function mayClarify(text: string, ob: Obligation, all: readonly Obligation[], count: number): boolean {
+  return !!ob.target && count === 1 && all.length === 1 && all[0].id === ob.id && ["pending","responded"].includes(ob.progress)
+    && !ob.evidence.some(one => one.kind === "delivery") && onlyAsksWhich(text);
 }
 
 const result = /已(?:经)?(?:更新|部署|发布|上线|发到|上到|提交|交付|推送|合入|修复|验收|核实)|(?:部署|上线|发布|推送|交付|修|办|改)(?:好|完|了|成功)|完成|可用|生效|\b(?:deployed|released|done)\b/i;

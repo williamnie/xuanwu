@@ -1,3 +1,4 @@
+import { mayClarify } from "./draftScope.ts";
 import { sourceRisk } from "./sources.ts";
 import { reference } from "./decisions/evidence.ts";
 import { releaseEnvironment } from "../packages/delivery/deploymentRead.ts";
@@ -73,6 +74,9 @@ function matchesPart(d: GateDeps, row: Pending, saved: RecordOfSend, marker: str
   if (binding.purpose === "notify") {
     if (!delivery || ob.progress !== "delivered" || !belongs(binding, ob, rev, [delivery]) || !sameDelivery(d, plan)) return false;
     if (delivery.mode !== "result" && (!deliveryId || !linked("delivery",deliveryId) || !linked("attempt",delivery.attemptRef))) return false;
+  } else if (binding.purpose === "clarify") {
+    const args = JSON.parse(row.args);
+    if (delivery || job || !mayClarify(String(d.actions.get(row.action)?.words?.(args) ?? args.text ?? ""), ob, snapshot.obligations, (JSON.parse(saved.plan) as Plan).bindings.length)) return false;
   } else if (!["answer","respond"].includes(binding.purpose) || ob.target || delivery || job || !["pending","responded"].includes(ob.progress)) return false;
   const previous = basis.watermarks.find(w => w.source === address.source && w.accountKey === address.accountKey && w.chatKey === address.chatKey);
   if (!previous || sourceRisk(db,plan.id,ob,delivery?.occurredAt ?? 0)) return false;

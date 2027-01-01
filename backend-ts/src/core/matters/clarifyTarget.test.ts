@@ -78,9 +78,8 @@ test("问过以后范围改了、对方又说了话，旧卡点了也不发", as
 
 test("拟稿核对自己也认正文：标成问清版本、写的却是结果、承诺或好几项，一律不出稿", async () => {
   const x = await scene(), { db } = x, id = "matter:v1:" + db.get("select lower(hex(id)) id from matters")!.id;
-  const plan = (text: string, extra = false) => {
+  const plan = (text: string) => {
     const snapshot = loadMatter(db, id), [ob] = snapshot.obligations, { v, rev, matterId, lastSeq, decidedSeq, watermarks } = snapshot;
-    if (extra) snapshot.obligations = [ob, { ...ob, id: "another", deliverableKey: "another" }];
     const talk: Conversation = { original: ob.beneficiary, current: ob.beneficiary, watermarks, facts: materialsOf(x.core, id), gap: null, request: ob.request,
       draft: { text, target: ob.beneficiary, basis: { v, rev, matterId, lastSeq, decidedSeq, watermarks }, bindings: [{ obligationId: ob.id, request: ob.request, rev, purpose: "clarify" }] } };
     const judgment: Judgment = { choice: "attach", candidates: [matterId], reason: "核对", next: { kind: "reply", reason: "确认" }, evidence: [ob.request], operations: [],
@@ -89,7 +88,9 @@ test("拟稿核对自己也认正文：标成问清版本、写的却是结果�
   };
   expect(plan("要发布哪个版本？")).toBe("draft");
   for (const text of ["已经部署成功。", "好的，马上发", "是发main。", "发到生产可以吗？"]) expect([text, plan(text)]).toEqual([text, "clarify"]);
-  expect(plan("要发布哪个版本？", true)).not.toBe("draft");
+  db.insert("matter_obligations", { ...db.get("select * from matter_obligations")!, id: "another", deliverable_key: "another" });
+  expect(loadMatter(db, id).obligations).toHaveLength(2);
+  expect(plan("要发布哪个版本？")).toBe("clarify");
 });
 
 test("发送前再认一次正文和责任：内容被换成结果、后来多出一项，点了也不发", async () => {
@@ -119,9 +120,11 @@ test("给过长期授权也不自动发，照样出卡等主人点", async () =>
   const x = await scene(), { db } = x;
   expect(await x.draft("要发布哪个版本？")).not.toContain("没做");
   const row = db.get("select * from grants where id=1")!, now = b.clock.now();
+  b.dispose();
   const y = await scene(); // 换一张干净的桌子，先放好授权再拟稿。
-  y.db.insert("grants", { kind: "standing", action: row.action, spec: JSON.stringify({ action: row.action, args: JSON.parse(String(row.args)), who: ["甲"], times: 9, period: "day", until: "2099-01-01" }), print: "", state: "on", created_at: now, updated_at: now });
-  await y.draft("要发布哪个版本？");
+  y.db.insert("grants", { kind: "standing", action: row.action, spec: JSON.stringify({ action: row.action, args: JSON.parse(String(row.args)), who: ["甲"], accounts: ["sample:p"], times: 9, period: "day", until: "2099-01-01" }), print: "", state: "on", created_at: now, updated_at: now });
+  expect(await y.draft("要发布哪个版本？")).not.toContain("没做");
+  expect(y.db.get("select state from grants where kind='once'")!.state).toBe("card");
   b.end(); await b.pass(6);
   expect(b.world.effects()).toHaveLength(0);
   expect(y.now().progress).toBe("pending");

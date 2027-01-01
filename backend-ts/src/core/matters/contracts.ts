@@ -48,7 +48,8 @@ export type ReplyBinding = {
   delivery: Evidence;
   attemptRef: string;
 };
-export type AnswerBinding = { obligationId: string; request: Evidence; purpose: "answer" | "respond"; rev: number };
+/** clarify：写明了环境、还没交付，只问清版本或项目。发出去也只算回应过。 */
+export type AnswerBinding = { obligationId: string; request: Evidence; purpose: "answer" | "respond" | "clarify"; rev: number };
 export type DeliveryFact = Observed & {
   /** 非部署验收没有线上版本。凭已核对的交付候选或任务回执，不伪造 servedVersion。 */
   mode?: "local" | "commit" | "push" | "result";
