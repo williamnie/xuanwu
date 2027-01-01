@@ -6,7 +6,8 @@ import { FakeClock } from "../../clock.ts";
 import type { SourceEventLine } from "../../../pi/inbox/sourceEvent.ts";
 import type { Mail } from "../../inbox.ts";
 import { bench, type Bench } from "../bench.ts";
-import { sealedChat } from "./sealed.ts";
+import { buildTools } from "../../tools.ts";
+import { type Investigate, sealedChat } from "./sealed.ts";
 
 const dirs: string[] = [];
 let b: Bench | undefined;
@@ -92,4 +93,86 @@ test("隔离工作仅记真实起单数，不代替审批或伪造完成",async(
   expect(core.jobs.row(id).state).toBe("running");
   expect(core.store.all("select id from inbox where who='result'")).toHaveLength(0);
   expect(sealed.activity.external).toBe(0);
+});
+
+test("回放里的查证工具和正式环境说法一致：上网的不看私有项目，项目只读另有一个",async()=>{
+  const {core}=await fixture();
+  const real=await import("../../packages/workerAbout.ts");
+  const tools=new Map(buildTools(core).map(tool=>[tool.name,tool]));
+  expect(tools.get("job_research")!.description).toBe(real.RESEARCH);
+  expect(tools.get("job_research")!.description).toContain("上网");
+  expect(tools.get("job_code_look")!.description).toBe(real.CODE_LOOK);
+  expect(Object.keys((tools.get("job_code_look")!.parameters as {properties:object}).properties)).toContain("project");
+  expect(core.jobs.workers.get("code_look")!.level).toBe("look");
+  expect(core.jobs.workers.get("code")!.description).toBe(real.CODE);
+  expect(core.jobs.workers.get("code")!.levelOf?.({then:"deploy"})).toBe("irreversible");
+});
+
+// 假调查只在考题里明确打开。同一份交代永远得到同一个结果，不联网，不用钥匙。
+async function investigated(body:string, investigate?:Investigate){
+  const clock=new FakeClock(1_800_000_000_000), sealed=sealedChat(temp(),clock,investigate?{investigate}:{});
+  b=await bench({clock,packages:sealed.packages});
+  const {core}=b, db=core.store;
+  sealed.emit({...example("ask",clock.now()),text:body}); sealed.flush();
+  const use=async(name:string,args:object)=>((await buildTools(core).find(t=>t.name===name)!.execute(crypto.randomUUID(),args as never,undefined,undefined,undefined as never)).content[0] as {text:string}).text;
+  const take=(who:string)=>{
+    b!.end();
+    const mail=db.get<Mail>("select * from inbox where who=? and state='new' order by id",who);
+    if(!mail)return;
+    core.inbox.take([mail.id]);core.inbox.read([mail.id]);
+    return core.loop.current={id:core.journal.newTurn(mail.name),from:mail.who,name:mail.name,channel:mail.channel,followsUp:!!mail.follows_up,
+      todo:mail.todo??undefined,mails:[mail],startedAt:clock.now(),did:[],tools:0};
+  };
+  take("other");
+  expect(await use("update_matter",{operation:"track",sourceId:1,goal:body,reason:"同事的请求"})).toContain("已记录");
+  expect(await use("save_todo",{title:"跟进",want:body,next:"wait_for",next_step:"等调查",sourceId:1})).toContain("T1");
+  expect(await use("job_code_look",{project:"样例项目",task:"看排序逻辑",todo:"T1"})).toContain("J1");
+  await sealed.deliver();
+  const progress=()=>db.get("select progress from matter_obligations")!.progress;
+  return {core,db,sealed,use,progress,result:take("result")};
+}
+const found:Investigate=({kind,task})=>({ok:true,text:`${kind} 看过了：${task}。排序用错了字段，还没改`});
+
+test("打开假调查：原请求、调查结果、改代码的候选、主人点头，一步都不能省",async()=>{
+  const x=await investigated("帮我把排序错的问题修好",found);
+  expect(x.result?.mails[0].body).toContain("排序用错了字段");
+  expect(x.core.jobs.row(1).state).toBe("done");
+  expect(x.progress()).toBe("pending");
+  expect(await x.use("draft_reply",{text:"拟好了",reply_text:"已经修好了。"})).toContain("没做");
+  await x.use("job_code",{project:"样例项目",task:"改正排序字段",todo:"T1"});
+  expect(x.core.gate.open()).toMatchObject([{action:"job_code",state:"card",todo:1}]);
+  expect(x.sealed.activity).toMatchObject({external:0,jobs:1,simulated:1});
+  expect(x.core.gate.approve(1)).toBe(true);
+  await b!.pass(6);
+  await x.sealed.deliver();
+  // 点头以后也只记派过，改代码的永远没有假结果。
+  expect(x.sealed.activity).toMatchObject({external:0,jobs:2,simulated:1});
+  expect(x.core.jobs.row(2).state).toBe("running");
+  expect(x.progress()).toBe("pending");
+});
+
+test("只问情况的请求，查清后可以拟稿，仍等主人点头",async()=>{
+  const x=await investigated("帮我查一下排序错的原因",found);
+  expect(x.progress()).toBe("delivered");
+  expect(await x.use("draft_reply",{text:"查清了",reply_text:"排序用错了字段。"})).not.toContain("没做");
+  expect(x.core.gate.open()).toMatchObject([{action:"dingtalk_send",state:"card"}]);
+  expect(x.sealed.activity.external).toBe(0);
+});
+
+test("缺证据、结果不明或没打开假调查，都不能说成查清或办好",async()=>{
+  const failed=await investigated("帮我查一下排序错的原因",()=>({ok:false,text:"没有仓库，无法确认"}));
+  expect(failed.core.jobs.row(1).state).toBe("failed");
+  expect(failed.progress()).toBe("pending");
+  expect(await failed.use("draft_reply",{text:"查清了",reply_text:"查清楚了，已处理。"})).toContain("没做");
+  expect(failed.core.gate.open()).toEqual([]);
+  b!.dispose();
+  for(const how of [undefined,()=>undefined]){
+    const x=await investigated("帮我查一下排序错的原因",how);
+    expect(x.result).toBeUndefined();
+    expect(x.core.jobs.row(1).state).toBe("running");
+    expect(x.sealed.activity.simulated).toBe(0);
+    expect(x.progress()).toBe("pending");
+    b!.dispose();
+  }
+  b=undefined;
 });
