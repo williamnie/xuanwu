@@ -139,3 +139,33 @@ test("补料里的历史时间不能当成改期，真正改期不能藏在第�
   const next=await x.receive("补充截图。改到明天下午。",{segments:[{id:"a",text:"补充截图。"},{id:"b",text:"改到明天下午。"}]});
   expect(await x.supplement(next.sourceId,{segmentId:"a"})).toContain("没做");
 });
+
+test("本人的原会话应答已入账后能更新这项跟进，不能代替主人放行或更换目标",async()=>{
+  const x=await setup();
+  const msg=await x.receive("已经转交同事核查，等结果",{origin:"owner"});
+  const keep={id:"T1",known:"已交给同事排查",next:"wait_for",next_step:"等同事反馈",next_at:"2027-03-08 14:00"};
+  expect(await x.use("save_todo",keep)).toContain("没做");
+  expect(await x.use("update_matter",{sourceId:msg.sourceId,matterId:x.matterId,operation:"respond",reason:"本人确认跟进"})).toContain("已记录");
+  expect(await x.use("save_todo",keep)).not.toContain("没做");
+  const before=x.state();
+  expect(before.todos[0]).toMatchObject({known:keep.known,state:"open",by_owner:0,next_kind:"wait_for"});
+  for (const change of [{state:"done"},{state:"stopped"},{title:"替换目标"},{next:"do_now"},{next:"ask_owner"},
+    {next_at:"2027-03-10 12:00"},{next_at:null},{sourceId:x.req.sourceId}]) {
+    expect(await x.use("save_todo",{...keep,...change})).toContain("没做");
+  }
+  expect(x.state()).toEqual(before);
+});
+for(const mode of ["跨会话","失权","已停","已审批","另一人","代发","待决定"] as const)
+test("本人会话不能借进展改写受保护事项 "+mode,async()=>{
+  const x=await setup();
+  const msg=await x.receive("已经转交核实",{origin:mode==="代发"?"delegated":"owner",
+    ...(mode==="跨会话"?{chatKey:"other"}:{}),...(mode==="另一人"?{recipientKey:"other"}:{})});
+  await x.use("update_matter",{sourceId:msg.sourceId,matterId:x.matterId,operation:"respond",reason:"核对"});
+  if(mode==="失权")x.words.delete(msg.f.nativeId);
+  if(mode==="已停")x.db.run("update matters set state='paused'");
+  if(mode==="已审批")x.db.run("update todos set by_owner=1");
+  if(mode==="待决定")x.db.run("update todos set next_kind='ask_owner'");
+  const before=x.state();
+  expect(await x.use("save_todo",{id:"T1",sourceId:msg.sourceId,known:"已核实",next:"wait_for",next_step:"等回复"})).toContain("没做");
+  expect(x.state()).toEqual(before);
+});
