@@ -3,9 +3,9 @@ import { mixedRiskTool } from "./perception/chat/mixedRisk.ts";
 import { assertEngineeringScope } from "./matters/engineeringScope.ts";
 import { bindDraft, prepareDraft } from "./matters/delivery.ts";
 import { replyProgress } from "./matters/replyProgress.ts";
-import { claimOriginal, currentOriginal, keepTracked, progressOnly } from "./matters/originals.ts";
+import { claimOriginal, currentOriginal, keepTracked, progressOnly, soleOriginal } from "./matters/originals.ts";
 import { assertStopScope, sameRequesterTodo } from "./authority.ts";
-import { checkQuestion, bindQuestion, ownerChoiceKey } from "./ownerDecision.ts";
+import { checkQuestion, bindQuestion, ownerChoiceKey, sameQuestion, sameWords } from "./ownerDecision.ts";
 import { guideJob, GuideSchema, updateMatter, UpdateSchema } from "./matters/update.ts";
 import { correctRelation, knowledgeLines, visibleHistory, historyReader, rememberForTurn, forgetForTurn } from "./knowledge/index.ts";
 import { chinese, type Translate } from "./words.ts";
@@ -17,7 +17,7 @@ import { MINUTE, parseTime, stamp } from "./clock.ts";
 import { type Core, TASK } from "./core.ts";
 import { nextCron } from "./cron.ts";
 import { type GrantSpec, printOf, SEEN, UNSAID } from "./gateRows.ts";
-import type { ToolAnswer as Answer } from "./toolLog.ts";
+import { skippedReport, type ToolAnswer as Answer } from "./toolLog.ts";
 import { type Action, levelOf } from "./package.ts";
 import { idOf as memoryId } from "./memory.ts";
 import { blockedByMail, byOwner, parseRef, Refused, type Turn } from "./turn.ts";
@@ -283,13 +283,14 @@ export function buildTools(core: Core, helper?: Helper): ToolDefinition[] {
       const way = draft ?? (turn.from === "other" ? replyWay(turn, args.reply_text ?? "") : undefined);
       const theirs = !!request || !!way || (turn.from === "result" && !byOwner(turn));
       const report = board && (!args.reply || args.reply === "just_fyi" || ready && !!request) && !gate.cardFor(turn);
+      const begging = board && ["wants_action", "only_owner_knows"].includes(args.reply ?? "") && !gate.cardFor(turn);
       if (ready && board && (!report || !request || args.issues && args.issues.length !== 1))
         throw new Refused("一次只能回一件事，选一张能对上原来信的单。");
       if (!board && request && args.reply === "just_fyi" && args.when === "skip" && !args.issues && !args.at && !args.reply_text && !args.choices?.length && !gate.cardFor(turn)) {
         core.requester.decide(turn, request, "无需回话");
         return did(turn, "不用回对方，这次不打扰主人");
       }
-      if (!report && (args.when === "later" || args.when === "skip" || args.at || args.issues && !question)) throw new Refused("只有看板结果汇报才能选单、延后或略过；要主人操作的现在说");
+      if (!report && (args.when === "later" || args.when === "skip" || args.at || args.issues && !question && !begging)) throw new Refused("只有看板结果汇报才能选单、延后或略过；要主人操作的现在说");
       if (args.at && args.when !== "later") throw new Refused("指定复查时间要用 when=later");
       if (!args.text.trim() && !(report && args.when && args.when !== "now")) throw new Refused("要写明说给主人的话");
       if (theirs && !args.reply && !(report && (args.when === "later" || args.when === "next_report"))) throw new Refused("先定接下来怎么走，写上 reply。有几条路就用 choose；回话只有一种合适的说法就用 draft，写进 reply_text");
@@ -302,7 +303,7 @@ export function buildTools(core: Core, helper?: Helper): ToolDefinition[] {
       if (!ready && args.reply_text?.trim()) throw new Refused("写了 reply_text，reply 却不是 draft，主人看不到你写的这句。是能发给他的话就改成 draft；不是就去掉 reply_text");
       if (ready && !way) throw new Refused("这一回合不是能直接回的来信。要发给谁，用发消息的工具；这里去掉 reply 再说");
       // 有长期授权的不逼：一交上去就真做了。
-      if (args.reply === "wants_action" && (turn.from === "other" || theirs) && !gate.cardFor(turn) && !gate.grantsOf(turn).length) throw new Refused("还没有卡，主人没有东西可点。先把要做的那个动作交上去，会出卡，他点了才做。这段话他还没看到，交完再说一遍：什么事、你查到了什么、什么时候之前");
+      if (args.reply === "wants_action" && (turn.from === "other" || theirs || board) && !gate.cardFor(turn) && !gate.grantsOf(turn).length) throw new Refused("还没有卡，主人没有东西可点。先把要做的那个动作交上去，会出卡，他点了才做。这段话他还没看到，交完再说一遍：什么事、你查到了什么、什么时候之前");
       if (ready && request && turn.from !== "other" && args.when && args.when !== "now") throw new Refused("有草稿就现在给主人确认；想晚些决定就只安排复查。");
       // 同一事务核实看板、出卡和记下回话决定，任何一步失败都不把半条汇报留给主人。
       const result = keepTracked(turn, () => store.tx(() => {
@@ -312,9 +313,14 @@ export function buildTools(core: Core, helper?: Helper): ToolDefinition[] {
           const held = core.issueReports.guard(turn, ready ? [request!.issue!] : args.issues, ready);
           if (held) return held;
         }
+        const waiting = (begging || !!question) && core.issueReports.asking(turn, args.issues, choosing);
+        if (waiting) return waiting;
+        const source = args.sourceId ?? soleOriginal(core, turn);
         if (choosing) {
           const direct = !question && (turn.from==="other" || turn.from==="feed");
           const scope = question?.scope ?? request?.key ?? turn.mails.map(m => m.id);
+          const same = sameQuestion(core, question?.scope ?? (source === undefined ? scope : { source }), args.text, choices, args.about);
+          if (same.asked) { skippedReport(turn); return "这个决定已经问过，不重复打扰"; }
           const asked = (source: number) => ownerChoiceKey([scope,source,args.about?.trim()],args.text,choices);
           if (direct && args.sourceId !== undefined) {
             // 问过的先认出来，不为一条重复的提问多登记一次。
@@ -328,11 +334,17 @@ export function buildTools(core: Core, helper?: Helper): ToolDefinition[] {
           if (!checkQuestion(core, key, question)) return "这个决定已经问过，不重复打扰";
           const todo = ask(core, bound, args.text, choices, args.about);
           bindQuestion(core, key, todo.id, question);
+          same.remember();
         }
         if (request && ready) core.requester.bindTurn(turn, undefined, request.source);
         let line: string;
         if (report) line = core.issueReports.decide(turn, ready ? [request!.issue!] : args.issues, decision, args.text, ready);
         else {
+          // 有卡等着点的每次都说。其余的，同一封信同一句只说一遍。
+          const same = !choosing && !ready && args.reply !== "wants_action" && !gate.cardFor(turn) ?
+            sameWords(core, source === undefined ? turn.mails.map(m => m.id).sort((a, b) => a - b) : { source }, args.text, later) : undefined;
+          if (same?.told) { skippedReport(turn); return "这句已经说过，不重复打扰"; }
+          same?.remember(turn.id, source);
           core.record("proactive", args.text, "主动", turn, later);
           line = core.t("{0}：{1}", core.t(later ? "放进下次汇报" : "告诉主人"), args.text);
         }
@@ -342,7 +354,7 @@ export function buildTools(core: Core, helper?: Helper): ToolDefinition[] {
           { todo: request.todo, ask: "请确认回给" + request.origin.name + "的内容", reply: draft?.reply } : {}).replace(UNSAID, SEEN) : "";
         if (plan) bindDraft(core, plan, turn, way!.action, previous);
         // 指明了说的是哪条原件，就把关系记下来，不当没看见。
-        if (args.sourceId !== undefined) journal.add("mark", { text: "told:E" + args.sourceId, status: args.reply, turn: turn.id });
+        if (args.sourceId !== undefined && args.reply === "wants_action") journal.add("mark", { text: "owner-told:wants_action", status: "E" + args.sourceId, turn: turn.id });
         if (request && args.reply && (!report || typeof decision !== "number")) core.requester.decide(turn, request, args.reply);
         return [did(turn, line), card, choosing ? "他点了哪个会另外来信，这件事先到这里" : ""].filter(Boolean).join("\n");
       }));

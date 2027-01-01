@@ -291,6 +291,37 @@ export class IssueReports {
     throw new Refused("连续核对时状态仍在变化，已安排稍后重查，原稿未发");
   }
 
+  /** 还在自动处理的，没有要主人管的。 */
+  private busy(one: Issue) {
+    const current = one.job && this.core.changes?.forJob(Number(one.job.slice(1)));
+    const active = current && ["preparing", "editing", "capturing", "checking", "verifying", "reviewing"].includes(current.phase);
+    const stop = current ? (current.verdict as Reviewed | undefined)?.diagnosis : undefined;
+    if (stop?.next && (deferredDiagnosis(this.core, one.id, stop) || announced(this.core, stop.attemptId))) return "已保留反例，等待新的证据或范围变化，未打扰主人";
+    if (active || one.status === "doing" && !current || one.status === "queued") return "正在自动跟进，只更新原卡，不打扰主人";
+  }
+
+  /** 干活的停下来带回了问题：卡住时来的信，或者这一轮什么都没改、没有东西可验。有改动的先验收。 */
+  private handedBack(turn: Turn, one: Issue) {
+    if (turn.mails.some(mail => mail.key?.startsWith("job-note:"))) return true;
+    const job = Number(one.job?.slice(1)), change = this.core.changes?.forJob(job), made = change?.candidate;
+    if (!change) return !!one.job && this.core.jobs.row(job)?.state !== "running";
+    return change.phase === "checking" && !change.verdict?.awaitingReview && !!made && made.outbound !== "changed" &&
+      !made.commits?.length && !made.leftovers?.length && !made.missing?.length;
+  }
+
+  /** 请主人回答或点头，也先看这张单停下来没有。换个说法不能绕开。说过结果不挡真正的问题，紧急风险照说。 */
+  asking(turn: Turn, given?: number[], choosing = false) {
+    const current = this.current(turn), known = this.available(turn);
+    const ids = [...new Set(given ?? (current ? [current] : this.due(turn)))];
+    if (!ids.length || ids.some(id => !known.has(id))) throw new Refused("只能就这次的看板任务请主人决定");
+    for (const id of ids) {
+      const one = this.find(id);
+      if (!one) throw new Refused("暂时读不到原任务，不能确认，请稍后再查");
+      const busy = !this.risk(one) && (choosing || !this.subscribed(one)) && !(current === id && this.handedBack(turn, one)) && this.busy(one);
+      if (busy) { skippedReport(turn); return busy; }
+    }
+  }
+
   /** 写入前复核一次。旧草稿和附带动作一起作废，真实拒绝仍交给原工具记录。 */
   guard(turn: Turn, given?: number[], draft = false) {
     const checked = this.checked.get(turn);
@@ -310,13 +341,8 @@ export class IssueReports {
     for (const id of ids) {
       const one = this.find(id)!;
       if (!draft && !this.risk(one) && !this.subscribed(one)) {
-        const current = one.job && this.core.changes?.forJob(Number(one.job.slice(1)));
-        const active = current && ["preparing", "editing", "capturing", "checking", "verifying", "reviewing"].includes(current.phase);
-        const stop = current ? (current.verdict as Reviewed | undefined)?.diagnosis : undefined;
-        if (stop?.next && (deferredDiagnosis(this.core, id, stop) || announced(this.core, stop.attemptId)))
-          return skip("已保留反例，等待新的证据或范围变化，未打扰主人");
-        if (active || one.status === "doing" && !current || one.status === "queued")
-          return skip("正在自动跟进，只更新原卡，不打扰主人");
+        const busy = this.busy(one);
+        if (busy) return skip(busy);
         if (one.status === "done" && this.batch(one).some(other => ["queued", "doing"].includes(other.status)))
           return skip("同批任务还在做，做完再汇总");
       }

@@ -92,6 +92,28 @@ export function answerContext(core: Core, row: Question) {
   return "\n" + ref + "当时的选项（仅供核对）：" + JSON.stringify(options);
 }
 
+const plain = (text: string) => text.trim().replace(/\s+/g, " ").replace(/[。.？?！!]+$/, "");
+
+/** 同一来源、同一问法、同一组选项，只是漏写了主题，仍是同一道题。主题都写了而且不同，才是两道。 */
+export function sameQuestion(core: Core, scope: unknown, text: string, choices: string[], about?: string) {
+  const key = (topic: unknown) => "owner-asked:" + subjectVersion([scope, plain(text), [...choices].sort(), topic]);
+  const topic = about?.trim(), own = key(topic ? { topic } : "none"), any = key("any");
+  const seen = (one: string) => !!core.store.get("select 1 from journal where kind='mark' and text=? limit 1", one);
+  return {
+    asked: topic ? seen(own) || seen(key("none")) : seen(any),
+    remember() { for (const text of [own, any]) core.journal.add("mark", { text }); },
+  };
+}
+
+/** 同一来源的同一句话只说一遍。内容变了、来源不同、从“留着汇报”改成现在说，都照说。 */
+export function sameWords(core: Core, scope: unknown, text: string, later: boolean) {
+  const mark = "owner-told:" + subjectVersion([scope, plain(text), later]);
+  return {
+    told: !!core.store.get("select 1 from journal where kind='mark' and text=? limit 1", mark),
+    remember(turn: number, source?: number) { core.journal.add("mark", { text: mark, turn, status: source === undefined ? undefined : "E" + source }); },
+  };
+}
+
 /** 有明确主题时允许换措辞。旧调用没有主题，只能按原问题核对，不能靠相同选项合并两项授权。 */
 export function ownerChoiceKey(scope: unknown, text: string, choices: string[], about?: string) {
   const topic = about?.trim() || { question: text.trim().replace(/\s+/g, " ").replace(/[？?。！!]+$/, "") };

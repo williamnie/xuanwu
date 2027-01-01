@@ -25,6 +25,12 @@ export function originalsOf(core: Core, turn: Turn) {
     }) : []);
 }
 
+/** 这一轮只有一条原件时，没填编号说的也是它。有几条就不猜。 */
+export function soleOriginal(core: Core, turn: Turn) {
+  const ids = new Set(originalsOf(core, turn).filter(one => turn.from !== "other" || one.f.origin === "other").map(one => one.id));
+  return ids.size === 1 ? [...ids][0] : undefined;
+}
+
 export function listOriginals(core: Core, turn: Turn) {
   const ids = [...new Set(originalsOf(core, turn).map(one => one.id))];
   return ids.length ? "本轮可用的原件是 " + ids.map(id => "E" + id).join("、") : "本轮没有可用的原件编号，不用填 sourceId";
