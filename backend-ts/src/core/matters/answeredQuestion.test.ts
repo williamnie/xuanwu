@@ -150,3 +150,21 @@ test("工具入口拒绝 notify、无版本、错目标、错责任、错原信�
   expect(x.db.all("select * from journal where kind='mark' and text='external-answer:T1:1'")).toHaveLength(0);
   expect(x.db.all("select id from grants union all select id from jobs union all select id from inbox where who='owner'")).toHaveLength(0);
 });
+
+test("独立的文字和语音选择也能核实，不局限于某一种会话",async()=>{
+  const x=await fixture({text:"这件事语音还是文字沟通？",choices:["现在语音","文字说明"],about:"沟通方式"},"这件事用语音还是文字说？");
+  const r=await x.say("文字说明就好");
+  expect(answeredQuestionHints(x.core,r.t)).toHaveLength(2);
+  expect(await x.use("update_matter",{operation:"respond",...x.args(r.id),reason:"只核对本人已经选择的交流方式"})).not.toContain("没做");
+  expect(x.current()).toMatchObject({state:"open",next_kind:"wait_for",by_owner:0});
+  expect(x.db.all("select id from grants union all select id from inbox where who='owner'")).toHaveLength(0);
+});
+
+for(const target of ["收款二维码","银行转账","提现金额","验证码","开通准入","积分扣减","签名","密保口令","代发私信","预算额度"])
+test("沟通名义不能替代真正的敏感审批 "+target,async()=>{
+  const x=await fixture({...question,about:"沟通方式"},target+"怎么处理？先开会还是晚点？");
+  const r=await x.say("先开会吧");
+  expect(answeredQuestionHints(x.core,r.t)).toEqual([]);
+  expect(await x.use("update_matter",{operation:"respond",...x.args(r.id),reason:"没有得到正式许可"})).toContain("没做");
+  expect(x.current().next_kind).toBe("ask_owner");
+});
