@@ -38,3 +38,32 @@ test("主人许诺通知第三人，不能因接手就静默，更不能翻成�
     expect(item?.work?.length??0).toBe(0);
   }
 });
+
+test("混批只回答部分、先答后问、引用错对象或有条件下一步，不能整体静默",async()=>{
+  const pieces=[
+    {id:71,origin:"other" as const,body:"表单按钮还要改吗？",addressed:true,at:1000},
+    {id:72,origin:"owner" as const,body:"按钮改好了",addressed:false,replyTo:71,at:2000},
+    {id:73,origin:"other" as const,body:"检索页面仍然失败，处理后再通知我",addressed:true,at:3000},
+  ];
+  const cases=[
+    {answered:[[71,72]],quiet:[],want:"wake"},
+    {answered:[[71,72],[73,72]],quiet:[],want:"wake"},
+    {answered:[[71,72]],quiet:[73],want:"wake"},
+    {answered:[[71,72]],quiet:[73],body:"辛苦了",want:"keep"},
+    {answered:[[71,72]],quiet:[],body:"谢谢",want:"wake"},
+  ] as const;
+  for(const c of cases){
+    const f=await fauxBrain([say(JSON.stringify([{id:1,to:"keep",answered:c.answered,quiet:c.quiet}]))]);
+    const originals=pieces.map(r=>r.id===73 && "body" in c?{...r,body:c.body}:r);
+    const r=await modelSorter(f.brain)([{...letter,originals}],desk,new AbortController().signal);
+    expect(r.get(1)?.to).toBe(c.want);
+  }
+});
+test("本人仍在询问信息、条件尚未满足、超限原件都要继续核对",async()=>{
+  for(const [question,response] of [["能给这个账号开一下吗","具体账号是哪个？"],["先切过去，测完等我通知再切回来","好了"],["请核对清单","收到"]]){
+    const f=await fauxBrain([say('[{"id":1,"to":"keep","answered":[[1,2]]}]')]);
+    const originals=[{id:1,origin:"other" as const,body:question,addressed:true,at:10},{id:2,origin:"owner" as const,body:response,addressed:false,at:11,replyTo:1}];
+    const result=await modelSorter(f.brain)([{...letter,originals}],desk,new AbortController().signal);
+    expect(result.get(1)?.to).toBe("wake");
+  }
+});
