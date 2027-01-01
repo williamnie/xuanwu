@@ -311,7 +311,10 @@ function apply(core: Core, turn: Turn, args: Args) {
   if (turn.todo && !(op === "track" && (turn.from === "other" || turn.from === "feed")))
     linkMatter(db, id, { type: "todo", entityId: String(turn.todo), role: "owner", fromRev: rev });
   if (owner) linkMatter(db, id, { type: "turn", entityId: String(turn.id), role: "owner", fromRev: rev });
-  progress(db,id,sourceId,args.reason,now,check);
+  // 补记的责任有自己的 due_at；不能让后补任务把先前安排的核对推迟。
+  const prior=op==="track" && check!==undefined ? db.get("select next_at,next_ref from matters where id=?",key) : undefined;
+  const earlier=prior?.next_at!=null && check!==undefined && prior.next_at<check;
+  progress(db,id,sourceId,earlier?prior!.next_ref:args.reason,now,earlier?undefined:check);
   if (op === "notify" || op === "waive" || op === "fulfilled") settle(db,id);
   db.run("update matters set next_at=null,next_ref=null where id=? and state in ('closed','cancelled')", key);
   return { text: "已记录事项 " + snap.matterId + "（第 " + rev + " 版）" + (ob ? "，责任 " + ob.id : ""), oid: ob?.id };

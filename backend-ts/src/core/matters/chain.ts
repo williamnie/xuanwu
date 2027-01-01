@@ -7,7 +7,7 @@ import { linkMatter, recordFacts } from "./store.ts";
 import { normalizeChat } from "../perception/chat/normalizeChat.ts";
 import { commitDecision, loadMatter, propose } from "./integration.ts";
 
-import { noteParts, preserveFaults } from "./coverage.ts";
+import { faultParts, fillMissingPositions, noteParts, preserveFaults } from "./coverage.ts";
 import { evidence, readChat } from "./sources.ts";
 import { matchingQuote, readableRequest } from "./supplement.ts";
 import { visibleHistory } from "../knowledge/visibility.ts";
@@ -27,6 +27,7 @@ export class MatterChain {
     if (result.status !== "ok" || !result.facts.length) return false;
     return this.db.tx(() => {
       const [sourceId] = recordFacts(this.db, result.facts);
+      fillMissingPositions(this.db,sourceId,f);
       preserveFaults(this.core,sourceId,f);
       if (f.segments?.length && f.origin==="other") {
         const old=this.db.get(`select s.*,p.segments,p.reply_to,lower(hex(m.id)) mid,m.rev
@@ -138,6 +139,9 @@ export class MatterChain {
         const f=readChat(this.core,row);
         if (f.unavailable || !f.text.trim()) continue;
         names.push("E"+row.id+(f.segments?.length ? " 分句 "+f.segments.map(p=>p.id).join("、") : ""));
+        const faults=faultParts(this.core,f);
+        if (faults.length) names.push("E"+row.id+" 有多处异常，需要逐项核实。按 segmentId "+faults.map(p=>p.id).join("、")+
+          " 分别 track 具体目标。没有要求派工时只留复查安排，不能把一次答复当成整件交付");
         const peer=f.origin==="owner" && f.direction==="outgoing" ? f.recipientKey
           : f.origin==="other" && f.direction==="incoming" && mail.who==="other" ? f.actorKey : undefined;
         if (mail.who==="other") {

@@ -1,3 +1,4 @@
+import { digest } from "../knowledge/store.ts";
 import type { Store } from "../db.ts";
 import type { Core } from "../core.ts";
 import type { ChatFact } from "./contracts.ts";
@@ -10,9 +11,11 @@ export function noteParts(db:Store, id:string, rev:number, sourceId:number, f:Ch
   if (f.origin!=="other" || f.unavailable || !f.segments || f.segments.length<2) return;
   const listed = f.segments.filter(s=>/(?:^|\s)\d{1,2}[、：:.)）]/u.test(s.text)).length>=2 ||
     f.segments.some(s=>/^\s*(?:另外|另请|还有|同时|以及|并且)/u.test(s.text));
+  const repeatedFaults=f.segments.filter(p=>possibleFault(p.text)).length>=2;
   for (const part of f.segments) {
-    if (!part.text.trim() || part.text.startsWith("> 引用 ")) continue;
-    linkMatter(db,id,{type:listed?"scope_point":"scope_note",entityId:String(sourceId),role:part.id,fromRev:rev});
+    if (!part.text.trim() || part.text.trimStart().startsWith("> 引用 ") ||
+      /^(?:谢谢|谢谢啦|辛苦了|好的|收到|感谢|多谢|OK)[。!！,，~～\s]*$/iu.test(part.text.trim())) continue;
+    linkMatter(db,id,{type:listed||repeatedFaults?"scope_point":"scope_note",entityId:String(sourceId),role:part.id,fromRev:rev});
   }
 }
 
@@ -53,7 +56,9 @@ export function scopeLine(core:Core,id:string,source:number,rev:number,part:stri
 /** 这些信号只能要求主脑再核实，不能证明有授权、已完成或需要向对方承诺。 */
 function possibleFault(text:string) {
   const line=text.replace(/https?:\/\/\S+/gi,"").split(/\n> 引用 /)[0];
-  return /(?:没有|看不到|看不见|不显示|未显示|缺少|缺失|丢失|异常|故障|无法|失败|报错|错误|不一致|不一样|不明确|不正确|不对|错乱|混乱|跳过|跳到|跳成|卡住|没(?:有)?了|不更新|不连续|不完整|不能|没法|变成|直接(?:就|进|到|是|完成)|\b(?:missing|incorrect|stuck|broken|failed|error)\b)/iu.test(line);
+  if (/(?:已经?|已)(?:确认)?(?:修复|解决|恢复正常|正常|无需再查)|(?:没有|没|无)问题|并非故障|不再复现/u.test(line)
+      && !/(?:但|又|仍|还是|依旧|再次)/u.test(line)) return false;
+  return /(?:没有(?:鼠标|进度|显示|更新|响应|效果|结果|弹窗|反应|生效|同步|变化|回放|加载|成功|按钮|记录|入口)|看不到|看不见|不显示|未显示|缺少|缺失|丢失|异常|故障|无法|失败|报错|错误|不一致|不一样|不明确|不正确|不对|错乱|混乱|跳过|跳到|跳成|卡住|没(?:有)?了|不更新|不连续|不完整|不能|没法|变成|直接(?:就|进|到|是|完成)|\b(?:missing|incorrect|stuck|broken|failed|error)\b)/iu.test(line);
 }
 
 export function faultParts(core:Core,f:ChatFact) {
@@ -65,6 +70,21 @@ export function faultParts(core:Core,f:ChatFact) {
   if (audience!=="direct" && audience!=="addressed") return [];
   const parts=f.segments.filter(s=>possibleFault(s.text));
   return parts.length>=2 ? parts : [];
+}
+
+export function fillMissingPositions(db:Store,sourceId:number,f:ChatFact) {
+  if (f.unavailable || !f.segments?.length || !db.get("select 1 from source_parts where source_id=? and segments is null",sourceId) ||
+      !db.get("select 1 from knowledge_sources where source_id=? and fingerprint=? and conflict=0",sourceId,digest(f.text))) return;
+  // 有历史位置时绝不覆盖。只补旧版本已经存了引用、没有任何分句的空列。
+  let offset=0;
+  const parts: [string,number,number][]=[];
+  for(const p of f.segments){
+    const start=f.text.indexOf(p.text,offset);
+    if (start<0 || !p.text.trim()) return;
+    offset=start+p.text.length;
+    parts.push([p.id,start,offset]);
+  }
+  db.run("update source_parts set segments=? where source_id=? and segments is null",JSON.stringify(parts),sourceId);
 }
 
 /** 即使第一轮没有调工具也保留可恢复的核对入口，不创建正式工作、审批或发信责任。 */
