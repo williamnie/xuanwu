@@ -1,4 +1,5 @@
 export { handing } from "./context/catalogue.ts";
+import { mixedRiskTool } from "./perception/chat/mixedRisk.ts";
 import { assertEngineeringScope } from "./matters/engineeringScope.ts";
 import { bindDraft, prepareDraft } from "./matters/delivery.ts";
 import { assertStopScope, sameRequesterTodo } from "./authority.ts";
@@ -88,7 +89,7 @@ export function buildTools(core: Core, helper?: Helper): ToolDefinition[] {
           else if (++turn.tools > MAX_TOOLS) return { status: "failed", text: "这一回合用工具的次数到上限了，先收尾" };
           if (!helper) { turn.step = name; core.changed(); }
           // 先检查来源，再走只读、动态级别和派活等分支。命令的 level 是模型填的。
-          const blocked = blockedByMail(turn, name);
+          const blocked = blockedByMail(turn, name) ?? mixedRiskTool(turn, name, args, core);
           if (blocked) return { status: "failed", text: `没做：${blocked}` };
           turn.call = printOf(name, args as Record<string, unknown>);
           // 同一封信断了重来，一模一样的一步不再做第二遍。

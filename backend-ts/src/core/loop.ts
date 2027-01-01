@@ -1,3 +1,4 @@
+import { finishMixedRisks } from "./perception/chat/mixedRisk.ts";
 import { finishFirstRequests, nextFirstMails } from "./perception/commitments/firstRequest.ts";
 import { rmSync } from "node:fs";
 import { join } from "node:path";
@@ -232,6 +233,7 @@ export class Loop {
       } else inbox.done(ids.filter(id => read.has(id)));
       inbox.putBack(ids.filter(id => !read.has(id))); // 插话插晚了，没来得及看到的，下一回合再办
       finishFirstRequests(this.core, turn);
+      finishMixedRisks(this.core, turn);
       // 这一回合答的是哪几句，记在那几句上。
       for (const mail of turn.mails) if (mail.who === "owner" && read.has(mail.id)) store.run("update conversation set turn=? where how='owner' and at=? and channel=? and text=?", turn.id, mail.received_at, mail.channel, mail.body);
       if (turn.from === "owner") this.core.record("reply", reply || this.core.t("（这次没有写回话，下面是这一回合做的事）"), turn.channel, turn);

@@ -9,7 +9,7 @@ import { letterText, todoLine } from "./view.ts";
 /** wake 现在叫醒 agent；report 攒进早晚汇报；keep 只存着。 */
 export type To = "wake" | "report" | "keep";
 /** 一封等着分的信。text 是程序核实过的（谁、从哪来、几点、说明），body 是原文，before 是同一个对话前面几句。 */
-export interface Original { id: number; origin: "other" | "owner"; body: string; addressed: boolean }
+export interface Original { id: number; origin: "other" | "owner"; body: string; addressed: boolean; at?: number; replyTo?: number; hasQuote?: boolean; partial?: boolean }
 export interface Unsorted { id: number; text: string; body: string; before: string[]; originals?: Original[] }
 /** 分的时候看得到的全部东西。care 是主人写的“什么该叫我”。 */
 export interface Desk { now: number; care: string; doing: string[]; cards: string[] }
@@ -89,32 +89,59 @@ export class Sorting {
       doing: store.all("select * from todos where state='open' and who='agent' order by updated_at desc limit 20").map(row => todoLine(this.core, row, false)) };
   }
   private originals(mail: Mail): Original[] | undefined {
-    const rows = this.core.store.all(`select s.* from source_events s join source_inbox i on i.source_id=s.id
-      where i.inbox_id=? and s.kind='chat' and s.unavailable is null and s.origin in ('owner','other')
-      order by s.occurred_at,s.id limit 16`,mail.id);
+    const rows = this.core.store.all(`select s.*,p.reply_to from source_events s join source_inbox i on i.source_id=s.id
+      left join source_parts p on p.source_id=s.id where i.inbox_id=? and s.kind='chat' and s.unavailable is null and s.origin in ('owner','other')
+      order by s.occurred_at desc,s.id desc limit 17`,mail.id).reverse();
     if (!rows.length || !visibleHistory(this.core,"inbox",mail.id)) return;
     const originals: Original[] = [];
-    for (const row of rows) {
+    for (const row of rows.slice(-16)) {
       const packs = this.core.packages.filter(p => p.id === row.source && p.matterText && p.matterAudience);
       if (packs.length !== 1) continue;
       try {
         const body = packs[0].matterText!(row.source,row.account_key,row.native_id);
         const audience = packs[0].matterAudience!(row.source,row.account_key,row.native_id);
-        if (body) originals.push({id: row.id, origin: row.origin, body,
+        const ref = row.reply_to ? JSON.parse(row.reply_to) : undefined;
+        const parent = ref?.kind==="chat" && rows.find(s=>s.source===ref.source && s.account_key===ref.accountKey &&
+          s.native_id===ref.nativeId && s.revision===ref.revision && s.chat_key===row.chat_key &&
+          (s.occurred_at<row.occurred_at || s.occurred_at===row.occurred_at && s.id<row.id));
+        if (body) originals.push({id: row.id, origin: row.origin, body, at: row.occurred_at,
+          ...(ref ? {hasQuote:true}:{}), ...(parent ? {replyTo:parent.id}:{}),
+          ...(rows.length>16 || body.split("\n> 引用 ")[0].length>480 ? {partial:true}:{}),
           addressed: row.origin === "other" && (audience === "addressed" || audience === "direct")});
       } catch { /* 无法核实原件时不授予额外的续办依据。 */ }
     }
     return originals.length ? originals : undefined;
   }
-  private before(mail: Mail): string[] {
-    return this.core.store.all<Mail>("select * from inbox where channel=? and who in ('other','feed') and id<? and received_at>? order by id desc limit 5", mail.channel, mail.id, mail.received_at - DAY).reverse().map(row => line(row));
+  /** 同一个群名可能对应不同的账号和人。只有双方相同、来源仍可读的原文才可补入本轮。 */
+  private history(mail: Mail, skipped: boolean): string[] {
+    const db = this.core.store;
+    const identity = (id: number) => {
+      const parties = db.all(`select s.source,s.account_key,s.chat_key,s.origin,
+          case when s.origin='owner' then s.recipient_key else s.actor_key end peer
+        from source_events s join source_inbox l on l.source_id=s.id where l.inbox_id=? and s.kind='chat'`, id);
+      if (!parties.length) return;
+      if (parties.some(r=>!r.peer || !r.chat_key || !["owner","other"].includes(r.origin))) return null;
+      const keys = new Set(parties.map(r=>JSON.stringify([r.source,r.account_key,r.chat_key,r.peer])));
+      return keys.size===1 ? [...keys][0] : null;
+    };
+    const mine=identity(mail.id);
+    if (mine===null || !visibleHistory(this.core,"inbox",mail.id)) return [];
+    const recent=db.all<Mail>(`select * from inbox where channel=? and who in ('other','feed') and id<?
+      and received_at>? order by id desc limit 80`,mail.channel,mail.id,mail.received_at-DAY);
+    const lines:string[]=[];
+    for (const row of recent) {
+      const other=identity(row.id);
+      const same=mine!==undefined ? mine===other : other===undefined && !!mail.sender && mail.sender===row.sender;
+      if (!same || !visibleHistory(this.core,"inbox",row.id)) continue;
+      if (skipped && row.route==="wake") break;
+      if (skipped && !["report","reported","keep"].includes(row.route??"")) continue;
+      lines.push(line(row));
+      if (lines.length>=5) break;
+    }
+    return lines.reverse();
   }
-  /** 叫醒它的这封之前，同一个对话里没叫醒它的那几句。 */
-  skipped(mail: Mail): string[] {
-    if (!mail.route) return [];
-    return this.core.store.all<Mail>(`select * from inbox where channel=? and route in ('report','reported','keep') and id<? and received_at>?
-      and id>coalesce((select max(id) from inbox where channel=? and route='wake' and id<?),0) order by id desc limit 5`, mail.channel, mail.id, mail.received_at - DAY, mail.channel, mail.id).reverse().map(row => line(row));
-  }
+  private before(mail: Mail): string[] { return this.history(mail,false); }
+  skipped(mail: Mail): string[] { return mail.route ? this.history(mail,true) : []; }
 
   /** 早晚把攒着的合成一封。没有攒着的就不叫醒它。 */
   report(key: string): void {

@@ -1,3 +1,5 @@
+import { mixedRiskContext } from "./perception/chat/mixedRisk.ts";
+import { mixedOriginals } from "./perception/chat/mixed.ts";
 import { commitmentContext } from "./perception/commitments/index.ts";
 import { knowledgeLines } from "./knowledge/index.ts";
 import { fileLine, filesOf } from "./attachments.ts";
@@ -57,8 +59,9 @@ export function viewText(core: Core, turn: Turn): string {
 
   // 后台核对只给本批通过权限检查的材料。全局工具、其它任务和历史回执可能很长，
   // 不能让它们挤掉本轮要核实的原件正文。
-  const check = commitmentContext(core, turn);
+  const check = mixedRiskContext(core,turn) || commitmentContext(core, turn);
   if (check) return [...lines, check].join("\n");
+  lines.push(...mixedOriginals(core,turn));
   lines.push(...personLines(core, turn));
   if (turn.from === "other" || turn.from === "ai") {
     // 外部来信只带当前来信人与可信关联。不能从全局待办、备忘和操作流水回灌其他对话。
