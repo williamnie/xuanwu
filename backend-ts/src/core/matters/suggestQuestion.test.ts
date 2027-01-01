@@ -57,3 +57,54 @@ test("不是建议的，还是原来那句话", async () => {
   expect(said).toContain("没做");
   expect(said).not.toContain("建议");
 });
+
+/** 这道题挂在哪几件事名下。 */
+const under = (x: Awaited<ReturnType<typeof scene>>, todo: number) => x.all(`select m.goal from matter_links l join matters m on m.id=l.matter_id where l.entity_type='todo' and l.to_rev is null and l.entity_id='${todo}'`).map(row => row.goal);
+
+test("同一轮既有变更建议又有别的请求，不填编号就不收，不猜是问哪件；什么都没变", async () => {
+  for (const mode of ["登记了", "还没登记", "先登记后建议"] as const) {
+    const x = await scene(mode === "先登记后建议" ? [] : ["帮我核对合同"]);
+    if (mode === "登记了") await x.track(x.rest[0], "核对合同");
+    if (mode === "先登记后建议") {
+      const { ids: [other, idea] } = await x.receive(["帮我核对合同", "v3 也一起发吧"]);
+      await x.track(other, "核对合同");
+      const matterId = "matter:v1:" + x.db.get("select lower(hex(id)) id from matters where goal='发布新版'")!.id;
+      expect(await x.use("update_matter", { operation: "suggest", sourceId: idea, matterId, rev: 1, goal: "再加 v3", reason: "对方想加范围" })).not.toContain("没做");
+    }
+    const before = x.snapshot();
+    for (const said of [await x.use("ask_owner", question), await x.use("tell_owner", { ...question, reply: "choose" }), await x.use("ask_owner", { text: "合同什么时候核对？", about: "核对合同", choices: ["现在", "晚点"] })]) {
+      expect([mode, said]).toEqual([mode, expect.stringContaining("没做")]);
+      expect([mode, said]).toEqual([mode, expect.stringMatching(/sourceId/)]);
+      expect(said.length).toBeLessThan(200);
+    }
+    expect([mode, x.snapshot()]).toEqual([mode, before]);
+    expect(x.told()).toEqual([]);
+    b.dispose();
+  }
+  b = undefined as never;
+});
+
+test("填了那件请求自己的编号就能问，同一条能问两道不同的题，都挂在它自己名下；建议仍没变成同意", async () => {
+  const x = await scene(["帮我核对合同"]), [other] = x.rest;
+  await x.track(other, "核对合同");
+  const before = x.scope();
+  expect(await x.use("ask_owner", { text: "合同什么时候核对？", about: "时间", choices: ["现在", "晚点"], sourceId: other })).not.toContain("没做");
+  expect(await x.use("ask_owner", { text: "合同核对哪一份？", about: "哪一份", choices: ["上周那份", "新的那份"], sourceId: other })).not.toContain("没做");
+  expect([under(x, 2), under(x, 3)]).toEqual([["核对合同"], ["核对合同"]]);
+  expect(x.scope()).toEqual(before);
+});
+
+test("别的原件只是客气话，或就是这件事的补充，照旧能问，题挂在原来那件事名下", async () => {
+  for (const mode of ["客气话", "补充"] as const) {
+    const x = await scene([mode === "客气话" ? "谢谢" : "标题是蓝色那版"]), [other] = x.rest;
+    if (mode === "客气话") await x.use("update_matter", { operation: "ignore", sourceId: other, reason: "客气话" });
+    // 有建议在等主人定，程序不收补充，这里直接摆成已经归到同一件事的样子。
+    else x.db.run("insert into matter_events(matter_id,source_id,seq,kind,basis_ref,status) select matter_id,?,seq+1,kind,basis_ref,'processed' from matter_events order by seq desc limit 1", other);
+    const before = x.scope();
+    expect([mode, await x.use("ask_owner", question)]).toEqual([mode, expect.not.stringContaining("没做")]);
+    expect([mode, under(x, 2)]).toEqual([mode, ["发布新版"]]);
+    expect(x.scope()).toEqual(before);
+    b.dispose();
+  }
+  b = undefined as never;
+});
