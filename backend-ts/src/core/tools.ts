@@ -2,6 +2,7 @@ export { handing } from "./context/catalogue.ts";
 import { mixedRiskTool } from "./perception/chat/mixedRisk.ts";
 import { assertEngineeringScope } from "./matters/engineeringScope.ts";
 import { bindDraft, prepareDraft } from "./matters/delivery.ts";
+import { replyProgress } from "./matters/replyProgress.ts";
 import { assertStopScope, sameRequesterTodo } from "./authority.ts";
 import { checkQuestion, bindQuestion, ownerChoiceKey } from "./ownerDecision.ts";
 import { guideJob, GuideSchema, updateMatter, UpdateSchema } from "./matters/update.ts";
@@ -161,6 +162,10 @@ export function buildTools(core: Core, helper?: Helper): ToolDefinition[] {
     }), async (args, turn) => {
       const id = args.id ? idOf(args.id, "T") : undefined;
       if (args.state === "stopped" && args.id) assertStopScope(core, [args.id], turn);
+      if (id && replyProgress(core,turn,id,args)) {
+        core.todos.saveFromTool(id,args,turn);
+        return did(turn, `已把主人的亲自回应记入 T${id} 的进展，原任务和审批仍保留`);
+      }
       if (id && ["other","ai","feed"].includes(turn.from) && !sameRequesterTodo(core,id,turn))
         throw new Refused("这件待办与当前来信没有核实过的关系");
       if (args.next==="ask_owner" && ["other","ai","feed"].includes(turn.from))
@@ -305,7 +310,7 @@ export function buildTools(core: Core, helper?: Helper): ToolDefinition[] {
           const bound = direct ? core.requester.forTodo(turn,args.sourceId) : turn;
           const scope = question?.scope ?? request?.key ?? turn.mails.map(m => m.id);
           // 一封来信里可能有多道同标题、同选项的问题。只有问题正文和原件都一致才合并。
-          const key = direct ? ownerChoiceKey([scope,bound.todoSource,args.about?.trim()],args.text,choices)
+          const key = direct && bound.todoSource !== undefined ? ownerChoiceKey([scope,bound.todoSource,args.about?.trim()],args.text,choices)
             : ownerChoiceKey(scope, args.text, choices, args.about);
           if (!checkQuestion(core, key, question)) return "这个决定已经问过，不重复打扰";
           const todo = ask(core, bound, args.text, choices, args.about);
