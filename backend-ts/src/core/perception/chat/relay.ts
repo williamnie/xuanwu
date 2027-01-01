@@ -130,6 +130,21 @@ export function chatRelay(db: Database, source: string, account: () => string | 
           ? [{ source, accountKey: active, nativeId: r.source, revision: row.revision, kind: "chat" }] : [];
       });
     },
+    /** 引用原件可能在排队期被撤回、修订或失权。此时不能借引用把本人的话并入他人的来信。 */
+    targeted(native: string) {
+      const active = account();
+      if (!active) return;
+      const row = read(native,active);
+      if (!row?.forwarded || row.mine!==1 || row.unavailable || !row.recipient) return;
+      if (!row.reply) return {recipient:row.recipient};
+      let ref: Evidence;
+      try { ref=JSON.parse(row.reply); } catch { return; }
+      if (ref?.kind!=="chat" || ref.source!==source || ref.accountKey!==active) return;
+      const parent=read(ref.nativeId,active);
+      if (!parent?.forwarded || parent.unavailable || parent.revision!==ref.revision || parent.chat!==row.chat ||
+          parent.at>row.at || parent.mine!==0 || parent.sender!==row.recipient) return;
+      return {recipient:row.recipient,quote:ref.nativeId};
+    },
     audience(plugin: string, who: string, native: string) {
       if (plugin !== source || account() !== who) return;
       const row = read(native, who);

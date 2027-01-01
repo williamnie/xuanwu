@@ -1,3 +1,4 @@
+import { mixedBatch } from "../perception/chat/mixed.ts";
 import { takeOver, SCHEMA, HISTORY_ONLY, KEEP, KNOWN, ONE_REPLY, MAX_TEXT, KINDS, TAKEN, clean } from "../perception/chat/channel.ts";
 import { currentLogin } from "../perception/chat/identity.ts";
 import { catchUp } from "../perception/chat/catchUp.ts";
@@ -85,7 +86,6 @@ export function chatPackage(options: Options): Package {
   let state = "正在连", changed: (() => void) | undefined;
   const timers = new Map<number, { timer: ReturnType<typeof setTimeout>; since: number }>();
 
-  // —— 会话和人 ——
   const find = (ref: unknown) => !available() ? undefined : get<Chat>("select * from chats where ref=?", String(ref ?? "").trim());
   const targetOf = (chat: Chat): Target => ({ ...chat, target: chat.target ? JSON.parse(chat.target) as Record<string, unknown> : null });
   const titleOf = (chat: Chat) => chat.label || "还不知道名字";
@@ -185,7 +185,6 @@ export function chatPackage(options: Options): Package {
       },
     }));
   }
-  // —— 收 ——
   /** 记下一条。live 刚推来的；gap 断线后补的，只有 since 以后的才算新；look 翻出来的，不算新来信。 */
   function take(line: SourceEventLine, from: "live" | "gap" | "look", since = 0, account?: string): void {
     const at = Date.parse(line.occurred_at);
@@ -259,26 +258,27 @@ export function chatPackage(options: Options): Package {
     const rows = all<Said>("select * from messages where chat=? and given=0 order by at, id", id);
     if (!rows.length) return;
     const calls = rows.filter(row => row.call), own = rows.filter(row => row.mine === 1);
-    for (const sender of new Set(calls.map(row => row.sender))) {
+    const senders = new Set(calls.map(row => row.sender)), batch = mixedBatch(own,chat.type==="direct",!watchAccount,senders.size,relay.targeted);
+    for (const sender of senders) {
       const first = calls.find(row => row.sender === sender)!;
       const words = all<Said>("select * from messages where chat=? and sender=? and mine=0 and (given=0 or (given=1 and call=0 and id>? and at>=?)) order by at, id", id, sender, first.id, first.at);
       const last = words.at(-1)!;
-      // 搜索索引有延迟，主人回的话有时比对方问的还先收到。
-      const replies = feishu && !own.some(row => row.at >= last.at)
-        ? [...own, ...all<Said>("select * from messages where chat=? and mine=1 and given!=0 and at>=? order by at desc,id desc limit 1", id, last.at)]
-        : own;
-      const quote = replies.map(row => `${hm(row.at)}“${clean(row.body, 200)}”`).join("；");
+      // 飞书搜索可能后到，限已经正式收到的本人发言，不能夹带仅翻看过的历史。
+      const delayed = feishu && !own.some(row => row.at >= last.at)
+        ? all<Said>("select * from messages where chat=? and mine=1 and given=1 and at>=? order by at,id limit 8", id, last.at) : [];
+      const mixed = batch.forSender(sender, words, delayed);
       const files = words.flatMap(filesIn);
       const others = chat.type === "group" ? get<{ n: number }>("select count(*) n from messages where chat=? and at>? and at<=? and not (sender=? and at>=?)", id, Math.max(chat.told_at, last.at - DAY), last.at, sender, first.at)!.n : 0;
       deliver({
-        sourceRefs: relay.refs([...words, ...replies]), who: "other", name: last.name, sender: sender.startsWith("name:") ? undefined : `${channelKey}:${sender}`, channel: channelOf(chat), saidAt: last.at, key: mailKey(last),
+        sourceRefs: relay.refs(mixed.originals), who: "other", name: last.name, sender: sender.startsWith("name:") ? undefined : `${channelKey}:${sender}`, channel: channelOf(chat), saidAt: last.at, key: mailKey(last),
         body: words.length > 1 ? words.map(row => `${hm(row.at)} ${row.body}`).join("\n") : last.body,
-        note: [chat.type !== "group" ? "" : words.some(row => row.call === 1) ? "群里@了主人" : "没有@主人，主人说过这个群要看", quote ? `${replies.at(-1)!.at >= last.at ? "主人看到后自己已经回了他（是说给对方听的）" : "主人自己在这里也说了话，是说给对方听的"}：${quote}` : "", files.length ? `带了附件，要看用 ${plugin}_file 取：${files.join("、")}` : "",
+        note: [chat.type !== "group" ? "" : words.some(row => row.call === 1) ? "群里@了主人" : "没有@主人，主人说过这个群要看", mixed.note, files.length ? `带了附件，要看用 ${plugin}_file 取：${files.join("、")}` : "",
           others ? `这个群里还有 ${others} 条别的消息，要看用 ${plugin}_read 翻` : ""].filter(Boolean).join("；") || undefined,
       });
     }
-    if (!calls.length && own.length && (chat.told_at > 0 || relay.refs(own).length)) {
-      deliver({ sourceRefs: relay.refs(own), who: "feed", spoken: true, name, channel: channelOf(chat), saidAt: own.at(-1)!.at, key: mailKey(own.at(-1)!), body: `主人自己说：${own.map(row => row.body).join("\n")}`, note: `主人在${name}里${chat.type === "direct" ? `跟${titleOf(chat)}` : "群里"}说的，是说给对方听的，不是给你的吩咐` });
+    const unbound = batch.separate();
+    if (unbound.length && (chat.told_at > 0 || relay.refs(unbound).length)) {
+      deliver({ sourceRefs: relay.refs(unbound), who: "feed", spoken: true, name, channel: channelOf(chat), saidAt: unbound.at(-1)!.at, key: mailKey(unbound.at(-1)!), body: `主人自己说：${unbound.map(row => row.body).join("\n")}`, note: `主人在${name}里${chat.type === "direct" ? `跟${titleOf(chat)}` : "群里"}说的，是说给对方听的，不是给你的吩咐` });
     }
     // 先送后划掉：中间断电最多重一封，不会丢。
     for (const row of rows) run("update messages set given=1 where id=?", row.id);
@@ -286,7 +286,6 @@ export function chatPackage(options: Options): Package {
   }
   const filesIn = (row: Said) => (JSON.parse(row.files) as FileRef[]).map((file, i) => `${row.id}.${i + 1} ${KINDS[file.kind] ?? "附件"}${file.name ? `“${file.name}”` : ""}`);
 
-  // —— 断线后补 ——
   let filling = false, drops = 0, retry: ReturnType<typeof setTimeout> | undefined;
   let gap: ReturnType<typeof relay.gap> | undefined;
   function markGap() {

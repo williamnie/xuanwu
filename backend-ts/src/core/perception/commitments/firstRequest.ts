@@ -66,17 +66,20 @@ function covered(core: Core, source: number) {
 /** 不拿重试去跨越主人插话、全停或后来改口。新事实保留给自己的来信及正常巡视。 */
 function changed(core: Core, mail: Mail, row: Check) {
   const db = core.store;
+  // 同批本人发言已经摆在本轮眼前。标记为待办的原件仍需逐件核实，发过话本身不能等同于已办。
+  // 另一个人在同群说话、主人在别处发言或系统代发不能吞掉原委托。
   return !!db.get("select 1 from journal where id>? and kind='stop' and text like '全停：%' limit 1",row.stop_after)
     || !!db.get("select 1 from inbox where who='owner' and id>? limit 1",mail.id)
     || !!db.get(`select 1 from source_events x where x.kind='chat' and x.source=? and x.account_key=?
         and x.unavailable is null and (x.occurred_at>? or (x.occurred_at=? and x.id>?))
-        and ((x.origin in ('owner','delegated') and x.direction='outgoing' and (x.recipient_key=? or x.chat_key=? and x.recipient_key is null))
+        and ((x.origin='owner' and x.direction='outgoing' and x.recipient_key=? and x.chat_key=?
+          and not exists(select 1 from source_inbox i where i.source_id=x.id and i.inbox_id=?))
           or (x.origin='other' and x.actor_key=? and x.chat_key=? and not exists (
             select 1 from source_inbox i where i.source_id=x.id and (i.inbox_id=?
               or exists(select 1 from first_request_checks c join first_request_turn t on t.inbox_id=c.inbox_id
                 join first_request_turn batch on batch.inbox_id=? and batch.turn_id=t.turn_id
                 where c.source_id=x.id and c.inbox_id=i.inbox_id))))) limit 1`,
-      row.source,row.account_key,row.occurred_at,row.occurred_at,row.id,row.actor_key,row.chat_key,row.actor_key,row.chat_key,mail.id,mail.id);
+      row.source,row.account_key,row.occurred_at,row.occurred_at,row.id,row.actor_key,row.chat_key,mail.id,row.actor_key,row.chat_key,mail.id,mail.id);
 }
 
 function unresolved(core: Core, mail: Mail, stage: "first"|"retry") {

@@ -66,6 +66,10 @@ test("收件人与引用冲突、引用已撤回或群发给多个人，不塞�
   const conflict=x.say("mine","另有意见",{quoted_message_id:a,mention_keys:["q"]});
   const many=x.say("mine","我明天发",{mention_keys:["p","q"]});
   const gone=x.say("mine","发好了",{quoted_message_id:z});
+  // 排队期间发生撤回，两端都能核实原件失效。
+  const db=new Database(b.dir+"/dingtalk.db");
+  db.query("update matter_sources set unavailable='deleted' where native=?").run(z);
+  db.close();
   x.db.run("update source_events set unavailable='deleted' where native_id=?",z);
   x.flush();
   expect(x.ids(x.mail("p"))).toEqual([a]);
