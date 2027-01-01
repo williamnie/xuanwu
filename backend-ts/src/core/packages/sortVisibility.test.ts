@@ -128,3 +128,41 @@ test("已绑定原件的降级仍使用原始身份，不能变成系统指令�
   x.cache.clear();
   expect(visibleHistory(x.core,"inbox",id)).toBe(false);
 });
+
+test("失权后查最近来信和人名统计也不可见，不把身份留给下一轮",async()=>{
+  const x=await fixture();
+  const first=x.mail("a","已失权正文");
+  await x.core.sorting.idle();
+  x.cache.clear();
+  expect(x.core.sorting.list().map(r=>r.id)).not.toContain(first);
+  expect(x.core.sorting.today(0)).toEqual([]);
+  x.cache.set("a","已失权正文");
+  expect(x.core.sorting.list().map(r=>r.id)).toEqual([first]);
+});
+
+test("暂时无原件时重启，仍只在原账号恢复后分一次",async()=>{
+  const x=await fixture();
+  const id=x.mail("later","重连可见");
+  x.cache.clear();
+  await x.core.sorting.idle();
+  expect(x.seen).toHaveLength(0);
+  await b.reboot();
+  await b.core.sorting.idle();
+  expect(x.seen).toHaveLength(0);
+  b.core.plug({id:"dingtalk",actions:[],matterAudience:()=>"direct",matterText:(_,a,key)=>a==="mine"?x.cache.get(key):undefined});
+  x.cache.set("later","重连可见");
+  x.clock.set(x.clock.now()+610_000); b.core.sorting.kick();await b.core.sorting.idle();
+  expect(x.seen.map(r=>r.id)).toEqual([id]);
+  expect(b.core.store.get("select route from inbox where id=?",id)?.route).toBe("keep");
+});
+
+test("汇报超过四十封，不能把还没提供过的原件标成已汇报",async()=>{
+  const x=await fixture(undefined,"report");
+  for(let i=0;i<41;i++)x.mail("msg"+i,"汇报 "+i);
+  await x.core.sorting.idle();
+  x.core.sorting.report("a");
+  expect(x.db.all("select id from inbox where route='report'")).toHaveLength(1);
+  x.core.sorting.report("b");
+  expect(x.db.all("select id from inbox where route='report'")).toHaveLength(0);
+  expect(x.db.get("select body from inbox where key='report:b'")?.body).toContain("汇报 0");
+});
