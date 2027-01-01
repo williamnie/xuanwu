@@ -32,7 +32,7 @@ test("回放结果把失败原因和原来的次数并列给出，不含原话",
   expect(r.failures.reduce((n, one) => n + one.n, 0)).toBe(failed);
   for (const one of r.failures) expect(REASONS).toContain(one.reason);
   expect(r.notices).toBe(1);
-  expect(r.attention).toMatchObject({ messages: 1, questions: 0, openDecisions: 0, openCards: 0, staleDrafts: 0, held: 0, repeatedRows: 0, suppressed: 1 });
+  expect(r.attention).toMatchObject({ messages: 1, questions: 0, openDecisions: 0, openCards: 0, staleDrafts: 0, held: 0, sameWordingRows: 0, suppressed: 1 });
   expect(JSON.stringify(r)).not.toContain("样片");
 });
 
@@ -45,7 +45,7 @@ test("主动消息、真正等主人定的、过期草稿、留着汇报的和�
     await x.use("ask_owner", { text: "先看哪份？", choices: ["合同", "图片"], sourceId: a });
     await x.use("tell_owner", { reply: "just_fyi", text: "晚点说", when: "next_report" });
     await x.use("tell_owner", { reply: "draft", text: "拟好了", reply_text: "图片没问题。", sourceId: z });
-    expect(attention(x.core)).toEqual({ messages: 2, questions: 1, openDecisions: 1, openCards: 1, staleDrafts: 0, held: 1, repeatedRows: 0, suppressed: 1 });
+    expect(attention(x.core)).toEqual({ messages: 2, questions: 1, openDecisions: 2, openCards: 1, staleDrafts: 0, held: 1, sameWordingRows: 0, suppressed: 1 });
     x.db.run("update matter_outbox set state='stale'"); x.db.run("update grants set state='void'");
     expect(attention(x.core)).toMatchObject({ openCards: 0, staleDrafts: 1 });
   } finally { x.b.dispose(); }

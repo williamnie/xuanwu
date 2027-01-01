@@ -23,6 +23,7 @@ import { idOf as memoryId } from "./memory.ts";
 import { blockedByMail, byOwner, parseRef, Refused, type Turn } from "./turn.ts";
 import { todoLine } from "./view.ts";
 import { noteReleaseRead } from "./packages/delivery/deploymentRead.ts";
+import { CODE_LOOK_MORE } from "./packages/workerAbout.ts";
 import { RecheckIssue, recheckIssue } from "./packages/delivery/issueReview.ts";
 import { ReviewDecisionSchema } from "./packages/delivery/managedReview.ts";
 import { ChangeCheckSchema } from "./packages/delivery/changeChecks.ts";
@@ -474,7 +475,7 @@ export function buildTools(core: Core, helper?: Helper): ToolDefinition[] {
   if (helper) return [...base.filter(one => one.name === "use_skill"), ...outside];
   // 只查不改的活直接派。
   const lookers = [...core.jobs.workers.values()].filter(worker => worker.level === "look" && worker.offered?.() !== false).map(worker =>
-    tool(`job_${worker.name}`, worker.description, Type.Object({ ...worker.params?.properties, task: S(TASK), todo: O("属于哪件待办，例如 T3"),
+    tool(`job_${worker.name}`, worker.description + (worker.name === "code_look" && core.changes ? CODE_LOOK_MORE : ""), Type.Object({ ...worker.params?.properties, task: S(TASK), todo: O("属于哪件待办，例如 T3"),
       ...(worker.name === "code_look" && core.changes ? { continue: O("主人要在原会话补验时填原编号，例如 J3。独立评审不填") } : {}) }), (given, turn) => {
       const args = given as { task: string; todo?: string };
       let todo = args.todo ? idOf(args.todo, "T") : turn.todo, request: Record<string, unknown> = given, checkOf: string | undefined;

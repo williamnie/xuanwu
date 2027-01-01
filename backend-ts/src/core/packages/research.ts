@@ -1,3 +1,4 @@
+import { RESEARCH } from "./workerAbout.ts";
 import { usageFrom } from "../usage.ts";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -131,6 +132,6 @@ export function researchPackage(options: { brain: BrainSource; source(provider: 
 
   return { id: "research", actions: [], workers: [{
     name: "research", level: "look", start,
-    description: "派一个子 agent 上网查资料：新闻、天气、价格、攻略、官方要求，凡是要看网上现在怎么说的都用它，别凭记忆答。它看不到你的对话，不能登录网站，也不能对外动手。一般十几秒到一分钟，结果另外来信。",
+    description: RESEARCH,
   }] };
 }

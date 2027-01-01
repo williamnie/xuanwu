@@ -8,6 +8,7 @@ import type {Brain} from "../../model.ts";
 import {modelSorter} from "../../packages/sorter.ts";
 import {scanCommitments,nextCommitmentAt} from "../../perception/commitments/index.ts";
 import {sealedChat} from "./sealed.ts";
+import {attention,failures} from "./outcomes.ts";
 
 type Models = {main:Brain; helper:Brain};
 export interface Progress {
@@ -118,9 +119,10 @@ export async function freshRun(events:readonly SourceEventLine[], models:Models,
     const grants=db.all("select id,action,todo,state,held from grants order by id").map(g=>({...g,action:["dingtalk_send","job_code","change_skill"].includes(g.action)?g.action:"other"}));
     const tools=db.all(`select j.status name,r.status result,count(*) n from journal j left join tool_results r on j.id=r.call_id
       where j.kind='call' group by j.status,r.status`);
-    const toolsDone=tools.map(t=>({name:hub.actions.has(t.name)||["save_todo","update_matter","look_history","job_research","draft_reply","ask_owner","tell_owner","tool_search"].includes(t.name)?t.name:"other",result:t.result,n:t.n}));
+    const toolsDone=tools.map(t=>({name:hub.actions.has(t.name)||["save_todo","update_matter","look_history","job_research","job_code_look","schedule_review","check_action","draft_reply","ask_owner","tell_owner","tool_search"].includes(t.name)?t.name:"other",result:t.result,n:t.n}));
     return {...final,models:[models.main.model.id,models.helper.model.id], routes,tasks,jobs,grants,matters,points,
-      sources:rows.map(r=>({i:toId(r.native_id),analysis:r.analysis,origin:r.origin})),tools:toolsDone,external:channel.activity.external,
+      sources:rows.map(r=>({i:toId(r.native_id),analysis:r.analysis,origin:r.origin})),tools:toolsDone,
+      failures:failures(hub),attention:attention(hub),external:channel.activity.external,
       prevented:channel.activity.blocked,started:channel.activity.jobs,notices:count("conversation where how='proactive'"),
       sortFailures:count("journal where kind='sort' and status='error'"),held:count("inbox where state='oversize'")};
   } finally {

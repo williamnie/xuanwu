@@ -7,6 +7,7 @@ import type { SourceEventLine } from "../../../pi/inbox/sourceEvent.ts";
 import type { Mail } from "../../inbox.ts";
 import { bench, type Bench } from "../bench.ts";
 import { buildTools } from "../../tools.ts";
+import { viewText } from "../../view.ts";
 import { type Investigate, sealedChat } from "./sealed.ts";
 
 const dirs: string[] = [];
@@ -104,7 +105,9 @@ test("回放里的查证工具和正式环境说法一致：上网的不看私�
   expect(tools.get("job_code_look")!.description).toBe(real.CODE_LOOK);
   expect(Object.keys((tools.get("job_code_look")!.parameters as {properties:object}).properties)).toContain("project");
   expect(core.jobs.workers.get("code_look")!.level).toBe("look");
-  expect(core.jobs.workers.get("code")!.description).toBe(real.CODE);
+  expect(core.jobs.workers.get("code")!.description).toBe(real.CODE+"。");
+  for(const name of ["code","code_look"] as const) expect(JSON.stringify([core.jobs.workers.get(name)!.params,core.jobs.workers.get(name)!.description])).not.toContain("continue");
+  expect(Object.keys((tools.get("job_code_look")!.parameters as {properties:object}).properties)).not.toContain("continue");
   expect(core.jobs.workers.get("code")!.levelOf?.({then:"deploy"})).toBe("irreversible");
 });
 
@@ -117,7 +120,7 @@ async function investigated(body:string, investigate?:Investigate){
   const use=async(name:string,args:object)=>((await buildTools(core).find(t=>t.name===name)!.execute(crypto.randomUUID(),args as never,undefined,undefined,undefined as never)).content[0] as {text:string}).text;
   const take=(who:string)=>{
     b!.end();
-    const mail=db.get<Mail>("select * from inbox where who=? and state='new' order by id",who);
+    const mail=db.get<Mail>("select * from inbox where who=? order by id desc limit 1",who);
     if(!mail)return;
     core.inbox.take([mail.id]);core.inbox.read([mail.id]);
     return core.loop.current={id:core.journal.newTurn(mail.name),from:mail.who,name:mail.name,channel:mail.channel,followsUp:!!mail.follows_up,
@@ -154,6 +157,7 @@ test("打开假调查：原请求、调查结果、改代码的候选、主人�
 test("只问情况的请求，查清后可以拟稿，仍等主人点头",async()=>{
   const x=await investigated("帮我查一下排序错的原因",found);
   expect(x.progress()).toBe("delivered");
+  viewText(x.core,x.result!); // 主脑先看到原对话的现状，才能拟稿
   expect(await x.use("draft_reply",{text:"查清了",reply_text:"排序用错了字段。"})).not.toContain("没做");
   expect(x.core.gate.open()).toMatchObject([{action:"dingtalk_send",state:"card"}]);
   expect(x.sealed.activity.external).toBe(0);

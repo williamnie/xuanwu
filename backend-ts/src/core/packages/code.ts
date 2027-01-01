@@ -9,6 +9,7 @@ import type { Package, Worker } from "../package.ts";
 import { Busy, Refused } from "../turn.ts";
 import { readSteps, type RunSteps } from "./codeSteps.ts";
 import { STUFFED } from "./sessions.ts";
+import { CODE, CODE_LOOK, CODE_MORE, codeParams } from "./workerAbout.ts";
 import { type Check, type WatchClock, watchCode } from "./codeWatch.ts";
 import { LAST_LINE, reported, showPath, trimmed } from "./codeReport.ts";
 import { FileDoor, type FileRules } from "./files.ts";
@@ -366,9 +367,7 @@ export function codePackage(options: CodeOptions): Package & { collaborate: Coll
     return coder && !coder.problem?.() && sheet.thread ? go(sheet, coder, AGAIN, job) : undefined;
   };
 
-  const Project = Type.Optional(Type.String({ description: "主人的哪个项目，写眼前情况里的项目名；那里没有的写目录，例如 ~/代码/网站，不知道在哪就先用 look_sessions 或者找文件。写了 continue 可以不写", maxLength: 1000 }));
-  const agent = (mode: Mode) => Type.Optional(Type.String({ description: `派给谁：${options.coders().map(one => one.id).join("、") || "看眼前情况里那台装了哪些"}。${mode === "look" ? "验收 issue 派复查时优先选另一家，其他时候" : ""}主人点了名（话里写着 @谁 也是点名）才写，没点名就不写` }));
-  const Model = { model: Type.Optional(Type.String({ description: "主人说了这一次用哪个模型才写，照他说的写", maxLength: 100 })), effort: Type.Optional(Type.String({ description: "主人说了这一次想多深才写，例如 high", maxLength: 20 })), speed: Type.Optional(Type.Unsafe<Speed>({ type: "string", enum: ["fast", "standard"], description: "主人说了这一次要快、用 fast，或者说了用回标准，才写。只有 Codex 有，fast 更费额度" })) };
+  const params = (mode: Mode) => codeParams(mode, () => options.coders().map(one => one.id));
   const who = (args: Record<string, any>, t = chinese) => { const how = [args.model, args.effort, args.speed === "fast" && "fast"].filter(Boolean).join(" "); return `${nameOf(args.agent) ?? t("代码 agent")}${how ? `（${how}）` : ""}`; };
   const where = (args: Record<string, any>, t = chinese) => `${args.project ?? ""}${args.continue ? t("（接着 {0}）", args.continue) : ""}`;
   return {
@@ -396,12 +395,11 @@ export function codePackage(options: CodeOptions): Package & { collaborate: Coll
           if (then !== "push" && then !== "deploy" && then !== "*") throw new Refused("请选择不外发、推送或上线");
           return { ...rest, then };
         },
-        params: Type.Object({ project: Project, agent: agent("change"), ...Model, then: Type.Optional(Type.Unsafe<Then | "none">({ type: "string", enum: ["none", "push", "deploy"], description: "按请求选择权限。默认 none 只做本地，push 可推送或提合并请求，deploy 可合并或上线（含自动部署）。" })),
-          shipOnly: Type.Optional(Type.Boolean({ description: "只推送或部署已有版本、不改代码时填 true" })), continue: Type.Optional(Type.String({ description: "接着原任务做，填原编号，如 J3" })) }),
+        params: params("change"),
         preview: (args, t = chinese) => t("派 {0} 做 {1}{2}：{3}", who(args, t), where(args, t), args.then ? t("，") + t(args.shipOnly ? args.then === "push" ? "不改代码，只推送" : "不改代码，只上线" : args.then === "push" ? "做完推送" : "会上线") : "", args.task),
-        description: "项目修改、合并和发布都交给代码 AI，一次派完，自动进看板。简述目标、必要背景和验收标准，保留指定版本、环境和明确限制。让它自行实现、测试、排障和复测，不写操作清单。主人正改同一项目时先提醒。等回信后核对结果，补充用 continue。" },
-      { name: "code_look", level: "look", start: start("look"), resume, params: Type.Object({ project: Project, agent: agent("look"), ...Model }), preview: (args, t = chinese) => t("派 {0} 看 {1}：{2}", who(args, t), where(args, t), args.task),
-        description: "只读调查项目。补验原任务用 continue，独立评审不填。" },
+        description: CODE + CODE_MORE },
+      { name: "code_look", level: "look", start: start("look"), resume, params: params("look"), preview: (args, t = chinese) => t("派 {0} 看 {1}：{2}", who(args, t), where(args, t), args.task),
+        description: CODE_LOOK },
     ],
     actions: [
       { name: "look_code", level: "look", description: "看代码活具体改了什么，一行一行的。还在改的也能看。",

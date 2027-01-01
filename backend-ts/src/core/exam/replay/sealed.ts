@@ -6,10 +6,13 @@ import type { Clock } from "../../clock.ts";
 import type { Action, Package, Worker } from "../../package.ts";
 import { chatPackage } from "../../packages/chat.ts";
 import type { plugged } from "../../packages/plugged.ts";
+import { CODE, CODE_LOOK, codeParams, RESEARCH } from "../../packages/workerAbout.ts";
 
 type Link = ReturnType<typeof plugged>;
 type Hooks = Parameters<Link["listen"]>[0];
 const account = "offline:owner";
+/** 考题自己写的调查结果。不返回就是不知道，那个活一直开着。只给只读的活用，改代码的永远没有假结果。 */
+export type Investigate = (ask: { kind: "research" | "code_look"; task: string }) => { ok: boolean; text: string } | undefined;
 
 function isolatedDirectory(dir: string) {
   const path = realpathSync(dir);
@@ -25,9 +28,10 @@ function isolatedDirectory(dir: string) {
  * 只让回放器提供已到达的事件。仅接收和核对元数据走正式聊天包。
  * 不能直接透传原 actions。即使 link 是假的，它们也会另起进程查账号或读钉钉文档。
  */
-export function sealedChat(dir: string, clock: Clock) {
+export function sealedChat(dir: string, clock: Clock, options: { investigate?: Investigate } = {}) {
   const root = isolatedDirectory(dir);
-  const activity = { external: 0, jobs: 0, blocked: 0 };
+  const activity = { external: 0, jobs: 0, blocked: 0, simulated: 0 };
+  const answers: (() => void)[] = [];
   const denied = "回放不能访问真实渠道或发送消息";
   let hooks: Hooks | undefined, finish: (() => void) | undefined;
   let flushNow: ((key?:string)=>void) | undefined;
@@ -61,12 +65,15 @@ export function sealedChat(dir: string, clock: Clock) {
     async check() { activity.blocked++; return "unknown"; },
     async moved() { activity.blocked++; return denied; },
   };
-  const worker = (name: "research"|"code", description: string): Worker => ({
-    name, description, level: name === "research" ? "look" : "change",
-    start() {
+  const worker = (name: "research"|"code"|"code_look", description: string, more: Partial<Worker> = {}): Worker => ({
+    name, description, level: name === "code" ? "change" : "look", ...more,
+    start(job) {
       if (closed || !hooks) throw Error("回放执行器未连接");
       activity.jobs++;
-      return { async stop() { return 0; } };
+      let stopped = false;
+      const answer = name === "code" ? undefined : options.investigate?.({ kind: name, task: job.task });
+      if (answer) answers.push(() => { if (!stopped && !closed) { activity.simulated++; job.finish(answer.ok, answer.text); } });
+      return { async stop() { stopped = true; return 0; } };
     },
   });
   function close() {
@@ -86,12 +93,16 @@ export function sealedChat(dir: string, clock: Clock) {
     close,
   }, {
     id: "offline-work", actions: [], workers: [
-      worker("research", "派一个子 agent 去查证，查完交回摘要。"),
-      worker("code", "派一个代码 agent 去改代码、跑测试或办理工程交付。"),
+      worker("research", RESEARCH),
+      // 回放没有接交付记录，不能接着原任务做，说明和参数里都不提。
+      worker("code", CODE + "。", { params: codeParams("change", () => [], false), levelOf: args => args.then && args.then !== "none" ? "irreversible" : "change" }),
+      worker("code_look", CODE_LOOK, { params: codeParams("look", () => [], false) }),
     ],
   }];
   return {
     packages, activity, close,
+    /** 把写好的假结果交回去。没打开假调查时什么都不做。 */
+    async deliver() { for (const give of answers.splice(0)) give(); await Promise.resolve(); },
     emit(line: SourceEventLine) {
       if (!hooks || closed) throw Error("回放渠道未连接");
       const at = Date.parse(line.occurred_at);
