@@ -68,18 +68,28 @@ function changed(core: Core, mail: Mail, row: Check) {
   const db = core.store;
   // 同批本人发言已经摆在本轮眼前。标记为待办的原件仍需逐件核实，发过话本身不能等同于已办。
   // 另一个人在同群说话、主人在别处发言或系统代发不能吞掉原委托。
+  // 迟到的明确引用若指向同批另一条有效委托，就只限住那一条。未核实的引用不放宽保护。
   return !!db.get("select 1 from journal where id>? and kind='stop' and text like '全停：%' limit 1",row.stop_after)
     || !!db.get("select 1 from inbox where who='owner' and id>? limit 1",mail.id)
     || !!db.get(`select 1 from source_events x where x.kind='chat' and x.source=? and x.account_key=?
         and x.unavailable is null and (x.occurred_at>? or (x.occurred_at=? and x.id>?))
         and ((x.origin='owner' and x.direction='outgoing' and x.recipient_key=? and x.chat_key=?
-          and not exists(select 1 from source_inbox i where i.source_id=x.id and i.inbox_id=?))
+          and not exists(select 1 from source_inbox i where i.source_id=x.id and i.inbox_id=?)
+          and not exists(select 1 from source_parts p join source_events q
+            on q.source=x.source and q.account_key=x.account_key and q.chat_key=x.chat_key and q.actor_key=x.recipient_key
+            and q.kind='chat' and q.origin='other' and q.occurred_at<=x.occurred_at and q.unavailable is null and q.id<>?
+            join first_request_checks c on c.source_id=q.id and c.inbox_id=?
+            where p.source_id=x.id and json_extract(p.reply_to,'$.source')=q.source
+              and json_extract(p.reply_to,'$.accountKey')=q.account_key and json_extract(p.reply_to,'$.kind')='chat'
+              and json_extract(p.reply_to,'$.nativeId')=q.native_id and json_extract(p.reply_to,'$.revision')=q.revision
+              and not exists(select 1 from source_events n where n.source=q.source and n.account_key=q.account_key
+                and n.kind=q.kind and n.native_id=q.native_id and n.id>q.id)))
           or (x.origin='other' and x.actor_key=? and x.chat_key=? and not exists (
             select 1 from source_inbox i where i.source_id=x.id and (i.inbox_id=?
               or exists(select 1 from first_request_checks c join first_request_turn t on t.inbox_id=c.inbox_id
                 join first_request_turn batch on batch.inbox_id=? and batch.turn_id=t.turn_id
                 where c.source_id=x.id and c.inbox_id=i.inbox_id))))) limit 1`,
-      row.source,row.account_key,row.occurred_at,row.occurred_at,row.id,row.actor_key,row.chat_key,mail.id,row.actor_key,row.chat_key,mail.id,mail.id);
+      row.source,row.account_key,row.occurred_at,row.occurred_at,row.id,row.actor_key,row.chat_key,mail.id,row.id,mail.id,row.actor_key,row.chat_key,mail.id,mail.id);
 }
 
 function unresolved(core: Core, mail: Mail, stage: "first"|"retry") {

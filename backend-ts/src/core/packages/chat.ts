@@ -277,7 +277,7 @@ export function chatPackage(options: Options): Package {
       });
     }
     const unbound = batch.separate();
-    if (unbound.length && (chat.told_at > 0 || relay.refs(unbound).length)) {
+    if (unbound.length && (calls.length || chat.told_at > 0 || relay.refs(unbound).length)) {
       deliver({ sourceRefs: relay.refs(unbound), who: "feed", spoken: true, name, channel: channelOf(chat), saidAt: unbound.at(-1)!.at, key: mailKey(unbound.at(-1)!), body: `主人自己说：${unbound.map(row => row.body).join("\n")}`, note: `主人在${name}里${chat.type === "direct" ? `跟${titleOf(chat)}` : "群里"}说的，是说给对方听的，不是给你的吩咐` });
     }
     // 先送后划掉：中间断电最多重一封，不会丢。
