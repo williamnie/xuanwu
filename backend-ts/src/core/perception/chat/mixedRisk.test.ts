@@ -181,3 +181,33 @@ test("已经核查过且确认无风险时不再复核；沉默或新一轮错�
   x.finish(t);x.finish(x.turn);
   expect(x.queued()).toHaveLength(1);
 });
+
+test("同一封里同事等通知、本人说好了，首轮误略过后由真实调度器补一次条件复核",async()=>{
+  const {fauxBrain}=await import("../../exam/faux.ts");
+  const {fauxAssistantMessage:say,fauxToolCall:call}=await import("@earendil-works/pi-ai");
+  const {modelSorter}=await import("../../packages/sorter.ts");
+  const sorting=await fauxBrain([say(JSON.stringify([{id:1,to:"keep",why:"本人已接手",work:[],answered:[[1,2]]}]))]);
+  const cast=(args:object)=>say([call("update_matter",args as never)],{stopReason:"toolUse"});
+  const f=await fauxBrain([
+    cast({operation:"ignore",sourceId:1,reason:"只看到了本人的答复"}),say(""),
+    ctx=>{
+      expect(JSON.stringify(ctx.messages)).toContain("等待后续通知的条件");
+      return cast({operation:"track",sourceId:1,reason:"尚未收到后续通知",goal:"等待对方通知恢复环境",waitingForPeer:true,checkAt:"2027-03-10 10:00"});
+    }, say(""),
+  ]);
+  b=await bench({brain:f.brain,sorter:modelSorter(sorting.brain)});
+  const {core}=b,db=core.store,at=b.clock.now();
+  const request="请临时切到测试环境，测完后等我通知再调回去";
+  core.plug({id:"sample",actions:[],matterText:(_s,_a,id)=>id==="1"?request:"好了",matterAudience:()=>"direct"});
+  const fact=(mine:boolean):ChatFact=>({v:1,kind:"chat",source:"sample",nativeId:mine?"2":"1",revision:"1",accountKey:"org",
+    chatKey:"single",actorKey:mine?"self":"p",recipientKey:mine?"p":"org",origin:mine?"owner":"other",direction:mine?"outgoing":"incoming",
+    occurredAt:mine?at:at-10,receivedAt:at,ref:"sample",text:mine?"好了":request});
+  const rows=[fact(false),fact(true)];
+  recordFacts(db,rows);
+  core.deliver({who:"other",sender:"sample:p",channel:"私聊",name:"甲",key:"sample:1",body:request,sourceRefs:rows});
+  await core.idle();
+  expect(f.left()).toBe(0);
+  expect(db.all("select who,state from inbox order by id")).toEqual([{who:"other",state:"done"},{who:"self",state:"done"}]);
+  expect(db.all("select responsible_key,progress from matter_obligations")).toEqual([{responsible_key:"p",progress:"pending"}]);
+  expect(db.all("select id from grants union all select id from jobs union all select id from conversation")).toHaveLength(0);
+});
