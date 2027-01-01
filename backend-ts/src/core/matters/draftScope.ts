@@ -44,9 +44,16 @@ export function mayClarify(text: string, ob: Obligation, all: readonly Obligatio
   return canClarify(ob, all, count) && onlyAsksWhich(text);
 }
 
+// “验收通过的是哪一版”是在问，不是在报结果。只给下面的提示用，能不能出稿仍按上面和 claimsResult 判。
+const askedWhich = new RegExp(`^(?!.*我(?!想)).*(?:哪一?版|(?:哪一?个|哪些|什么)${noun})(?:呢|呀|啊)?[？?]?$`, "iu");
+const asking = /[？?]$|(?:吗|么|呢)$|哪一?[个版]|是不是/u;
+const promises = /(?:我(?!想)|马上|立即|立刻|这就|稍后|晚点|今晚|明天|明早|回头|待会).{0,12}(?:发|部署|上线|更新|处理|弄|办|修|改|推|合)/u;
+
 /** 本来就在问，只是写得太杂，才说可以怎么改。陈述、承诺和说了结果的不提，免得教它换个说法再交。 */
 export function clarifyHint(text: string): string {
-  return /[？?]|(?:吗|么|呢)(?:$|[，,。；;！!\n])|哪个|哪一个|是不是/u.test(text) && !claimsResult(text)
+  const parts = text.split(/[，,。；;！!\n]|(?<=[？?])/u).map(one => one.replace(/\s+/gu, "")).filter(Boolean);
+  return parts.some(one => asking.test(one)) && !claimsResult(parts.filter(one => !askedWhich.test(one)).join("\n")) &&
+    !parts.some(one => !asking.test(one) && promises.test(one))
     ? "。要是想先问清对方，可以再交一次 draft_reply，reply_text 只写一个简单问题，问是哪个项目、分支或版本。不写环境、时间、结果和承诺，几件事不合在一起问。照样出卡等主人点" : "";
 }
 
