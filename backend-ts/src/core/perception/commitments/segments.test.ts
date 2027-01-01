@@ -236,3 +236,62 @@ test("补充的复核计划不能覆盖先前更早的复查",async()=>{
   updateMatter(core,t,{operation:"track",sourceId,matterId:mid,rev:1,segmentId:"2",goal:"修复回放",reason:"补记第二项",checkAt:"2027-03-10 10:00"});
   expect(db.get("select next_at from matters")!.next_at).toBe(soon);
 });
+
+for(const [raw,secondPart] of [
+  ["请部署甲到 DEV。请部署乙到 TEST。","部署乙到 TEST"],
+  ["帮忙核实活动规则。修复支付页异常。","修复支付页异常"],
+  ["分享中应显示实时位置。回放必须从首帧开始。","回放必须从首帧开始"],
+  ["验收标准：启动用时小于一秒。进度与作者端一致。","进度与作者端一致"],
+  ["Please deploy alpha to DEV.\nPlease deploy beta to TEST.","deploy beta to TEST"],
+] as const)test("未编号的两项请求或验收标准不能凭第一项通知自动结单 "+raw,async()=>{
+  const {db,mid,scan}=await setup(true,raw);
+  db.run("update matter_obligations set progress='notified'");
+  settle(db,mid);
+  expect(db.get("select state from matters")!.state).toBe("open");
+  const next=scan();
+  expect(next?.summary).toContain('"segmentId":"2"');
+  expect(next?.summary).toContain(secondPart);
+  expect(db.all("select id from jobs")).toHaveLength(0);
+});
+
+for (const raw of ["请部署甲到 DEV。测试环境是给运营用的。","请修复支付页。上一版已经部署到测试环境。","请核实这个问题。附件是截图。"]) {
+  test("任务带背景说明可正常核销 "+raw,async()=>{
+    const {db,mid,scan}=await setup(true,raw);
+    db.run("update matter_obligations set progress='notified'");
+    settle(db,mid);
+    expect(db.get("select state from matters")!.state).toBe("closed");
+    expect(scan()).toBeUndefined();
+  });
+}
+
+test("未指定分句但实际任务已逐项写明两条验收标准，复查不能重复登记或凭此自动验收",async()=>{
+  const a="显示鼠标位置",z="回放严格按序";
+  const {db,core,mid,scan,sourceId}=await setup(false,"请"+a+"。请"+z+"。");
+  const {linkMatter}=await import("../../matters/store.ts");
+  const oid=db.get("select id from matter_obligations")!.id;
+  const tid=b.todo(false,"按需求"+a+"，并确保"+z);
+  db.run("update matter_obligations set deliverable=?,deliverable_key=?",a+"，"+z,a+"，"+z);
+  for (const [type,role] of [["todo","owner"],["obligation_todo",oid]] as const)
+    linkMatter(db,mid,{type,role,entityId:String(tid),fromRev:1});
+  const review=scan()!;
+  expect(review.summary).toContain("T"+tid);
+  for(const [segmentId,goal]of [["1",a],["2",z]])
+    expect(updateMatter(core,review.t,{sourceId,operation:"track",matterId:mid,rev:1,segmentId,goal,reason:"核对两个目标"})).toContain("沿用");
+  expect(db.all("select id,progress from matter_obligations")).toEqual([{id:oid,progress:"pending"}]);
+  expect(db.all("select id from todos")).toHaveLength(1);
+  expect(db.all("select id from jobs")).toHaveLength(0);
+  expect(db.all("select id from grants")).toHaveLength(0);
+});
+
+test("已有任务只明确包含第一项时，不能凭大标题吞掉第二项",async()=>{
+  const {db,core,mid,scan,sourceId}=await setup(false,"请显示鼠标位置。请回放严格按序。");
+  const {linkMatter}=await import("../../matters/store.ts");
+  const oid=db.get("select id from matter_obligations")!.id,tid=b.todo(false,"显示鼠标位置，回放严格按序");
+  db.run("update todos set want='只处理实时画面'");
+  db.run("update matter_obligations set deliverable='显示鼠标位置，回放严格按序'");
+  for(const [type,role] of [["todo","owner"],["obligation_todo",oid]] as const)
+    linkMatter(db,mid,{type,role,entityId:String(tid),fromRev:1});
+  const review=scan()!;
+  updateMatter(core,review.t,{sourceId,operation:"track",matterId:mid,rev:1,segmentId:"2",goal:"回放严格按序",reason:"目标不同"});
+  expect(db.all("select id from matter_obligations")).toHaveLength(2);
+});
