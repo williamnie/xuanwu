@@ -96,11 +96,57 @@ test("归属和范围有变化时保留原问题 "+mode,async()=>{
   if(mode==="不在本轮")args.sourceId=313;
   if(mode==="错误责任")args.obligationId="foreign";
   if(mode==="过期问题")args.answeredQuestion.questionRev++;
-  if(mode==="看板")x.db.run("update journal set status=json_set(status,'$.issue',json('{}')) where text='owner-question:1:1'");
+  if(mode==="看板")x.core.journal.add("mark",{text:"owner-question:1:1",status:JSON.stringify({issue:{id:7}})});
   if(mode==="已有授权")x.db.insert("grants",{kind:"once",action:"job_code",print:"x",state:"card",todo:1,created_at:1,updated_at:1});
   if(mode==="已有工作")x.db.insert("jobs",{kind:"code",task:"旧任务",todo:1,state:"running",by_owner:0,started_at:1});
   if(mode==="后续撤销")await x.say("先不开会了");
   expect(()=>retireAnsweredQuestion(x.core,r.t,args)).toThrow();
   expect(x.current().next_kind).toBe("ask_owner");
   expect(x.db.all("select * from inbox where who='owner'")).toHaveLength(0);
+});
+
+test("工具入口在本人有明确答复时只收起沟通问题，原故障和别单审批不变",async()=>{
+  const {viewText}=await import("../view.ts");
+  const x=await fixture();
+  const other=x.db.insert("todos",{title:"追查停滞",want:"排查原请求的异常",by_owner:0,by_name:"甲",next_kind:"wait_for",
+    state:"open",next_text:"核对进度",created_at:b.clock.now(),updated_at:b.clock.now()});
+  x.db.insert("grants",{kind:"once",action:"job_code",print:"other",args:"{}",state:"card",todo:other,created_at:b.clock.now(),updated_at:b.clock.now()});
+  const grants=x.db.all("select * from grants"),another=x.db.get("select * from todos where id=?",other);
+  const first=await x.say("我先准备一下设备");
+  expect(viewText(x.core,first.t)).not.toContain("answeredQuestion");
+  const reply=await x.say("可以，来吧");
+  expect(viewText(x.core,reply.t)).toContain("answeredQuestion");
+  const before=x.db.all("select * from inbox where who='owner'");
+  const payload={operation:"respond",...x.args(reply.id),reason:"已在原会话约好先沟通"};
+  const result=await x.use("update_matter",payload);
+  expect(result).not.toContain("没做");
+  expect(x.current().state).toBe("open");
+  expect(x.current().next_kind).toBe("wait_for");
+  expect(x.db.get("select progress from matter_obligations")?.progress).toBe("responded");
+  expect(x.db.get("select * from todos where id=?",other)).toEqual(another);
+  expect(x.db.all("select * from grants")).toEqual(grants);
+  expect(x.db.all("select * from inbox where who='owner'")).toEqual(before);
+  expect(x.db.all("select id from jobs")).toHaveLength(0);
+  expect(viewText(x.core,reply.t)).not.toContain("answeredQuestion");
+  expect(await x.use("update_matter",payload)).toContain("没做");
+  expect(x.db.all("select * from journal where kind='mark' and text='external-answer:T1:1'")).toHaveLength(1);
+});
+
+test("工具入口拒绝 notify、无版本、错目标、错责任、错原信和伪造原件，拒绝后不留半条决定",async()=>{
+  const x=await fixture(),r=await x.say("我们现在先开会吧");
+  const args={operation:"respond",...x.args(r.id),reason:"仅核对这次沟通"};
+  const before=x.current(),old=x.db.all("select * from matter_obligations");
+  for(const patch of [
+    {operation:"notify"},{operation:"track"},{rev:undefined},{rev:9},{sourceId:x.req.id},
+    {matterId:"matter:v1:"+"7".repeat(64)},{obligationId:"old"},
+    {answeredQuestion:{...args.answeredQuestion,todo:1234}},
+    {answeredQuestion:{...args.answeredQuestion,requestId:r.id}},
+    {answeredQuestion:{...args.answeredQuestion,questionRev:2}},
+  ]){
+    expect(await x.use("update_matter",{...args,...patch})).toContain("没做");
+    expect(x.current()).toEqual(before);
+    expect(x.db.all("select * from matter_obligations")).toEqual(old);
+  }
+  expect(x.db.all("select * from journal where kind='mark' and text='external-answer:T1:1'")).toHaveLength(0);
+  expect(x.db.all("select id from grants union all select id from jobs union all select id from inbox where who='owner'")).toHaveLength(0);
 });
