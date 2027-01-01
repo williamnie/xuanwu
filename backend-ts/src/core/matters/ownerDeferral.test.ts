@@ -1,0 +1,127 @@
+import { afterEach, expect, test } from "bun:test";
+import type { Bench } from "../exam/bench.ts";
+import { chatDesk } from "../exam/chatDesk.ts";
+import { DAY } from "../clock.ts";
+import type { ChatFact } from "./contracts.ts";
+
+let b: Bench;
+afterEach(() => b?.dispose());
+const later = "得等一等哈，我在忙另一个项目😂";
+type Ask = { text?: string; about?: string; choices?: string[] };
+
+/** 群里同事点名请主人有空先修，主脑问了主人什么时候安排。 */
+async function scene(ask: Ask = {}, request = "页面检查清单里问题比较多，有空先修一下") {
+  const x = await chatDesk(); b = x.b;
+  x.audience.set("*", "addressed");
+  const { db } = x, quote = (id: number) => {
+    const row = db.get("select * from source_events where id=?", id)!;
+    return { source: row.source, accountKey: row.account_key, kind: "chat", nativeId: row.native_id, revision: row.revision } as ChatFact["replyTo"];
+  };
+  const { ids: [source] } = await x.receive([request]);
+  await x.track(source, "修页面检查清单的问题");
+  const question = { text: "甲说页面检查清单里问题比较多，想让你有空先修一下。什么时候安排？", about: "安排时间", choices: ["现在先修", "晚点再安排"], ...ask, sourceId: source };
+  expect(await x.use("ask_owner", question)).not.toContain("没做");
+  const row = db.get("select lower(hex(matter_id)) mid,id from matter_obligations")!, matterId = "matter:v1:" + row.mid, obligationId = String(row.id);
+  const say = async (text: string, extra: Partial<ChatFact> = {}) => (await x.receive([text], { origin: "owner", replyTo: quote(source), ...extra })).ids[0];
+  const respond = (sourceId: number, more = {}) => x.use("update_matter", { operation: "respond", sourceId, matterId, rev: 1, obligationId, reason: "主人回了", ...more });
+  const back = async (text: string, to: number, extra: Partial<ChatFact> = {}) => (await x.receive([text], { replyTo: quote(to), ...extra })).ids[0];
+  const supplement = (sourceId: number) => x.use("update_matter", { operation: "supplement", sourceId, matterId, rev: 1, obligationId, reason: "对方知道了" });
+  const card = () => db.get("select state,next_kind,next_at,by_owner from todos where id=1")!;
+  const work = () => ({ matters: x.all("select id,state,rev,goal from matters"), due: x.all("select due_at,deliverable from matter_obligations"), grants: x.all("select * from grants"), jobs: x.all("select * from jobs"), said: x.all("select * from inbox where who='owner' or key like 'answer/%'") });
+  return { ...x, source, matterId, obligationId, quote, say, respond, back, supplement, card, work };
+}
+
+test("主人引用原话说要晚点，时间问题收起来，到点再看；事情还开着，什么都没批准", async () => {
+  const x = await scene(), before = x.work(), own = await x.say(later);
+  expect(await x.respond(own)).not.toContain("没做");
+  const card = x.card();
+  expect(card).toMatchObject({ state: "open", next_kind: "wait_for", by_owner: 0 });
+  expect(card.next_at).toBe(b.clock.now() + DAY);
+  expect(x.db.get("select progress from matter_obligations")!.progress).toBe("responded");
+  expect(x.work()).toEqual(before);
+  // 对方引用主人这句说知道了，能接到原来的事上，只记进展，不把复查往后推。
+  const ok = await x.back("好的，按你计划来", own);
+  expect(await x.supplement(ok)).toContain("已补充");
+  expect(await x.use("save_todo", { id: "T1", sourceId: ok, known: "对方说按主人的计划来" })).not.toContain("没做");
+  expect(await x.use("save_todo", { id: "T1", sourceId: ok, state: "done" })).toContain("没做");
+  expect(x.card()).toEqual(card);
+  // 到点真的会醒来核对，不是放着就没下文。
+  b.clock.set(Number(card.next_at)); x.core.tick();
+  expect(x.all("select who,todo from inbox where key like 'check/1/%'")).toEqual([{ who: "self", todo: 1 }]);
+});
+
+for (const text of ["晚点再看吧", "好的，忙完再弄哈", "我在忙别的，稍后处理", "不好意思，改天再安排"])
+  test("别的说法也算推后：" + text, async () => {
+    const x = await scene();
+    await x.respond(await x.say(text));
+    expect(x.card()).toMatchObject({ state: "open", next_kind: "wait_for" });
+  });
+
+for (const text of ["收到", "等一下", "我在忙另一个项目", "得等一等，先修登录那个", "不用修了", "先别修", "晚点再看，先给他权限", "晚点，是哪个页面？", "等上线了再看", "现在就修", "晚点让乙来修"])
+  test("不够清楚、夹着别的决定的话，问题留着：" + text, async () => {
+    const x = await scene();
+    await x.respond(await x.say(text));
+    expect(x.card()).toMatchObject({ next_kind: "ask_owner", next_at: null });
+  });
+
+const asks: [string, Ask][] = [["范围", { text: "这次修哪些页面？", choices: ["现在先修首页", "晚点再定"] }], ["哪个项目", { text: "他说的是哪个项目？", choices: ["先修甲站", "晚点再说"] }], ["付款", { text: "什么时候付款？", choices: ["现在先处理付款", "晚点再付款"] }],
+  ["权限", { text: "什么时候给权限？", choices: ["马上处理权限", "晚点再说"] }], ["上线", { text: "什么时候上线？", choices: ["现在安排上线", "晚点再上线"] }], ["要不要做", { choices: ["现在先修", "不修了", "晚点再安排"] }], ["别的决定", { choices: ["用旧方案", "晚点再安排"] }]];
+for (const [name, ask] of asks)
+  test("不是纯粹问时间的，不因为主人说晚点就收：" + name, async () => {
+    const x = await scene(ask);
+    await x.respond(await x.say(later));
+    expect(x.card()).toMatchObject({ next_kind: "ask_owner" });
+  });
+
+test("没引用这条原话、引用了别的、换了会话或换了人，都不算", async () => {
+  for (const mode of ["没引用", "引用别的", "另一个群", "对别人说", "代发"] as const) {
+    const x = await scene(), other = (await x.receive(["午饭吃什么"])).ids[0];
+    const id = await x.say(later, mode === "没引用" ? { replyTo: undefined } : mode === "引用别的" ? { replyTo: x.quote(other) } : mode === "另一个群" ? { chatKey: "else" } : mode === "对别人说" ? { recipientKey: "q" } : { origin: "delegated" });
+    await x.respond(id);
+    expect([mode, x.card().next_kind]).toEqual([mode, "ask_owner"]);
+    b.dispose();
+  }
+  b = undefined as never;
+});
+
+test("主人随后改口、问题已经连着活或卡、有两道问题、看板的问题，都留着", async () => {
+  for (const mode of ["改口", "对方又提要求", "在跑的活", "待点的卡", "两道题", "看板"] as const) {
+    const x = await scene();
+    if (mode === "两道题") await x.use("ask_owner", { text: "排在哪件事前面？", about: "先后", choices: ["现在先修", "先忙别的"], sourceId: x.source });
+    const own = await x.say(later), turn = x.core.loop.current!;
+    if (mode === "改口") await x.say("算了，现在就修");
+    if (mode === "对方又提要求") await x.back("不行，今天客户要看", own);
+    x.core.loop.current = turn;
+    if (mode === "在跑的活") x.db.insert("jobs", { kind: "code", task: "旧任务", todo: 1, state: "running", by_owner: 0, started_at: 1 });
+    if (mode === "待点的卡") x.db.insert("grants", { kind: "once", action: "job_code", print: "x", state: "card", todo: 1, created_at: 1, updated_at: 1 });
+    if (mode === "看板") x.core.journal.add("mark", { text: "owner-question:1:1", status: JSON.stringify({ issue: { id: 7 } }) });
+    await x.respond(own);
+    expect([mode, x.card().next_kind]).toEqual([mode, "ask_owner"]);
+    b.dispose();
+  }
+  b = undefined as never;
+});
+
+test("复查时间可以由主脑提，但不超过期限；期限已过就不收", async () => {
+  const hour = 3_600_000;
+  for (const [due, want] of [[5 * hour, 5 * hour], [3 * DAY, DAY], [-hour, null]] as const) {
+    const x = await scene(), own = await x.say(later), now = b.clock.now();
+    x.db.run("update matter_obligations set due_at=?", now + due);
+    await x.respond(own);
+    expect(x.card()).toMatchObject(want === null ? { next_kind: "ask_owner" } : { next_kind: "wait_for", next_at: now + want });
+    expect(x.db.get("select due_at from matter_obligations")!.due_at).toBe(now + due);
+    b.dispose();
+  }
+  b = undefined as never;
+});
+
+test("对方引用主人的话，只有核实过的推后才接得上；带新要求、换了人、引用普通回应的照旧拒绝", async () => {
+  const x = await scene(), own = await x.say(later);
+  expect(await x.supplement(await x.back("好的，按你计划来", own))).toContain("没做"); // 还没核实
+  const y = (b.dispose(), await scene()), mine = await y.say(later);
+  await y.respond(mine);
+  for (const [text, extra] of [["好的，那明天修", {}], ["好的，顺便部署一下", {}], ["好的，按你计划来", { actorKey: "q" }]] as const) expect([text, await y.supplement(await y.back(text, mine, extra))]).toEqual([text, expect.stringContaining("没做")]);
+  const z = (b.dispose(), await scene()), plain = await z.say("收到");
+  await z.respond(plain);
+  expect(await z.supplement(await z.back("好的，按你计划来", plain))).toContain("没做");
+});

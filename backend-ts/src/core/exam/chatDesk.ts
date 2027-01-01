@@ -6,8 +6,8 @@ import { recordFacts } from "../matters/store.ts";
 /** 一个经核实的单聊渠道。每次 receive 是一封信，信里可以有几条原件。 */
 export async function chatDesk() {
   const b = await bench();
-  const { core } = b, db = core.store, words = new Map<string, string>(), audience = new Map<string, "direct" | "group">();
-  core.plug({ id: "sample", actions: [], matterText: (_s, _a, key) => words.get(key), matterAudience: (_s, _a, key) => audience.get(key) ?? "direct" });
+  const { core } = b, db = core.store, words = new Map<string, string>(), audience = new Map<string, "direct" | "group" | "addressed">();
+  core.plug({ id: "sample", actions: [], matterText: (_s, _a, key) => words.get(key), matterAudience: (_s, _a, key) => audience.get(key) ?? audience.get("*") ?? "direct" });
   const use = async (name: string, args: object) => {
     const got = await buildTools(core).find(t => t.name === name)!.execute(crypto.randomUUID(), args as never, undefined, undefined, undefined as never);
     return (got.content[0] as { text: string }).text;
