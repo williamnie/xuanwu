@@ -229,7 +229,7 @@ export async function replayLoop(rows: Rows, choices: LoopDecision[], options: O
       if (!result.ok) return pending(reasonOf(result.text));
       const attached=db.get(`select 1 from matter_events e join source_events s on s.id=e.source_id
         join matters m on m.id=e.matter_id join matter_obligations o on o.matter_id=m.id
-        join matter_links l on l.matter_id=m.id and l.entity_type='supplement' and l.role=o.id
+        join matter_links l on l.matter_id=m.id and l.entity_type in ('supplement','deferral_ack') and l.role=o.id
           and l.to_rev is null and l.from_rev=m.rev and l.entity_id=cast(s.id as text)
         where e.source_id=? and lower(hex(m.id))=? and e.status='processed' and s.analysis='attached'
           and s.unavailable is null and m.rev=? and o.id=? and o.progress=?`,sourceId,mid,rev,oid,selected.target.progress);

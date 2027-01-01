@@ -1,3 +1,4 @@
+import { ACK } from "./ownerDeferral.ts";
 import type { Core } from "../core.ts";
 import type { Mail } from "../inbox.ts";
 import { parseLocal } from "../followup/time.ts";
@@ -131,13 +132,15 @@ export function progressOnly(core: Core, turn: Turn, id: number, patch: Progress
     left join matter_obligations o on o.matter_id=m.id and o.request_id=e.source_id
       and (not exists(select 1 from matter_links x where x.matter_id=m.id and x.entity_type='obligation_todo' and x.entity_id=t.entity_id and x.to_rev is null)
         or exists(select 1 from matter_links x where x.matter_id=m.id and x.entity_type='obligation_todo' and x.entity_id=t.entity_id and x.role=o.id and x.to_rev is null))
-    where t.entity_type='todo' and t.role='owner' and t.to_rev is null and t.entity_id=? and e.source_id in (select value from json_each(?))`,
+    where t.entity_type='todo' and t.role='owner' and t.to_rev is null and t.entity_id=? and e.source_id in (select value from json_each(?))
+      and not exists(select 1 from matter_links a where a.matter_id=m.id and a.entity_type='${ACK}' and a.entity_id=cast(e.source_id as text))`,
     String(id), JSON.stringify(chosen));
   // 漏填编号时，和那件事有关的原件必须都还有效。撤回、改过的不能靠不提它来绕开。
   if (links.some(row => !live.has(Number(row.id)))) throw new Refused(`T${id} 没改。它的原件已撤回、改过或读不到，先核对最新的原话。${listOriginals(core, turn)}`);
   const requested = links.some(row => row.oid), mixed = implied && chosen.some(one => !links.some(row => Number(row.id) === one && row.oid));
   if (requested && !mixed) return false;
   if (!links.length) {
+    if (chosen.some(one => db.get("select 1 from matter_links where entity_type=? and entity_id=?", ACK, String(one)))) throw new Refused(`T${id} 没改。对方只是应了一声，没有新内容，不用改`);
     const at = db.get(`select lower(hex(m.id)) mid,m.rev from matter_links t join matters m on m.id=t.matter_id
       where t.entity_type='todo' and t.role='owner' and t.to_rev is null and t.entity_id=?`, String(id));
     throw new Refused(`T${id} 没改。${chosen.map(one => "E" + one).join("、")} 还没核实和它有关。是补充资料，先用 update_matter 的 supplement` +

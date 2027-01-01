@@ -1,3 +1,4 @@
+import { ACK } from "./ownerDeferral.ts";
 import type { Core } from "../core.ts";
 import type { Obligation } from "./contracts.ts";
 import { reference } from "./decisions/evidence.ts";
@@ -54,7 +55,7 @@ export function answeredByLooking(core: Core, id: string, ob: Obligation): boole
     join matter_events e on e.matter_id=o.matter_id and e.status!='superseded' join source_events s on s.id=e.source_id and s.kind='chat'
     left join source_parts p on p.source_id=s.id where o.matter_id=? and o.id=? and (s.id=o.request_id or o.segment_id is null and s.origin='other'
       and not exists(select 1 from matter_obligations x where x.matter_id=o.matter_id and x.request_id=s.id)
-      and not exists(select 1 from matter_links l where l.matter_id=o.matter_id and l.entity_type in ('supplement','request_followup')
+      and not exists(select 1 from matter_links l where l.matter_id=o.matter_id and l.entity_type in ('supplement','request_followup','${ACK}')
         and l.entity_id=cast(s.id as text) and l.to_rev is null))`, key, ob.id);
   if (!rows.some(row => row.asked)) return false;
   const ok = rows.every(row => {

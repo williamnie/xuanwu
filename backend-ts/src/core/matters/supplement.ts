@@ -8,7 +8,7 @@ import { Refused, type Turn } from "../turn.ts";
 import type { ChatFact, Evidence, Obligation } from "./contracts.ts";
 import { key } from "./decisions/evidence.ts";
 import { loadMatter } from "./integration.ts";
-import { DEFERRED } from "./ownerDeferral.ts";
+import { ACK, agrees, DEFERRED } from "./ownerDeferral.ts";
 import { readChat } from "./sources.ts";
 import { linkMatter, matterKey, recordFacts } from "./store.ts";
 
@@ -60,7 +60,7 @@ function current(core: Core, turn: Turn, f: ChatFact, sourceId: number) {
 
 /** 只沿实际引用追溯，不能用同名、同群或时间接近补齐缺失的中间一跳。 */
 export function matchingQuote(core: Core, f: ChatFact, sourceId: number, mid: Buffer, rev: number,
-  ob: Pick<Obligation,"request"|"id">, requestId: number): boolean {
+  ob: Pick<Obligation,"request"|"id">, requestId: number): boolean | typeof ACK {
   if (!f.replyTo) return true;
   const db=core.store, seen=new Set<number>([sourceId]), peer=person(f);
   let cursor: ChatFact=f, childId=sourceId;
@@ -78,8 +78,8 @@ export function matchingQuote(core: Core, f: ChatFact, sourceId: number, mid: Bu
     if (row.id===requestId) return key(ref)===key(ob.request) && (!ref.segmentId || ref.segmentId===ob.request.segmentId);
     if (db.get(`select 1 from matter_links where matter_id=? and entity_type='supplement' and entity_id=?
       and role=? and from_rev=? and to_rev is null`,mid,String(row.id),ob.id,rev)) return true;
-    // 已核实是主人对这一项说“晚点再弄”的那句，对方接着它说的还是同一件事。
-    if (db.get(`select 1 from matter_links where matter_id=? and entity_type='${DEFERRED}' and entity_id=? and role=? and from_rev=? and to_rev is null`,mid,String(row.id),ob.id,rev)) return true;
+    // 已核实是主人对这一项说“晚点再弄”的那句。只认对方直接对着它应一声，说了别的或隔着一层的都不接。
+    if (db.get(`select 1 from matter_links where matter_id=? and entity_type='${DEFERRED}' and entity_id=? and role=? and from_rev=? and to_rev is null`,mid,String(row.id),ob.id,rev)) return hop===0 && f.origin==="other" && agrees(f.text) && ACK;
     // 中间问句可以是主人对原申请人的追问；已经进入另一项工作、另有委托或待定变更时不跨过去。
     if (!parent.replyTo || db.get("select 1 from matter_events where source_id=?",row.id) ||
         db.get("select 1 from first_request_checks where source_id=?",row.id) ||
@@ -144,7 +144,8 @@ export function supplement(core:Core, turn:Turn, f:ChatFact, sourceId:number, ar
         old.source!==f.source || old.accountKey!==f.accountKey || old.chatKey!==f.chatKey ||
         old.occurredAt>f.occurredAt || old.occurredAt===f.occurredAt && request.id>=sourceId)
       throw new Refused("补充消息与原请求的人、会话或时间对不上");
-    if (!matchingQuote(core,f,sourceId,mid,snap.rev,ob,request.id))
+    const tie=matchingQuote(core,f,sourceId,mid,snap.rev,ob,request.id);
+    if (!tie)
       throw new Refused("被引用的消息不属于这项任务，先核对关联");
     const last=snap.intents.at(-1);
     if (last && ["suggest","pause","withdraw"].includes(last.operation) || snap.decidedSeq!==snap.lastSeq ||
@@ -162,10 +163,10 @@ export function supplement(core:Core, turn:Turn, f:ChatFact, sourceId:number, ar
     if (!active && (wasAssigned || snap.obligations.length!==1 || row.next_at===null))
       throw new Refused("原任务没有仍在跟进的安排，先确认下一步");
     recordFacts(db,[f],{matter:{id,goal:row.goal}});
-    linkMatter(db,id,{type:"supplement",entityId:String(sourceId),role:ob.id,fromRev:snap.rev});
+    linkMatter(db,id,{type:tie===ACK ? ACK : "supplement",entityId:String(sourceId),role:ob.id,fromRev:snap.rev});
     db.run("update matter_events set status='processed',segment_id=? where matter_id=? and source_id=?",args.segmentId??null,mid,sourceId);
     // 默认复查以 updated_at 为基准，补材料不能把它顺延一天。
     db.run("update matters set updated_at=?,decided_seq=last_seq where id=?",row.updated_at,mid);
-    return "已补充原件 E"+sourceId+" 到 "+snap.matterId+"，保留原任务和复查时间";
+    return "已补充原件 E"+sourceId+" 到 "+snap.matterId+"，保留原任务和复查时间"+(tie===ACK ? "。对方只是应了一声，待办不用改" : "");
   }).immediate();
 }

@@ -10,6 +10,8 @@ import { linkMatter, matterKey } from "./store.ts";
 
 /** 主人这句已核实为“这件事晚点再说”。只证明答过时间，不证明同意做。 */
 export const DEFERRED = "owner_deferred";
+/** 对方对着那句应了一声。只留作经过，不算补充资料：不能借它改待办，也不能再引用它接别的话进来。 */
+export const ACK = "deferral_ack";
 const split = (text: string) => text.split(/\n> 引用 /)[0].replace(/[@＠][^\s@＠，,]+[\s，,]*/gu, "").split(/[，,。；;！!~～\n]/)
   .map(part => part.replace(/[\s\p{Extended_Pictographic}\uFE0F]/gu, "").replace(/[哈呀啊哦啦喽咯吧]+$/u, "")).filter(Boolean);
 const act = "(?:看|弄|修|处理|安排|说|做|改)(?:一?下)?(?:这个|它)?";
@@ -51,7 +53,7 @@ function timingOnly(question: string, about: string, choices: string[]) {
   if (sides.length > 2 || sides.length === 2 && !(/现在|马上|立即|立刻|尽快/u.test(sides[0]) && /晚点|晚些|稍后|改天|过几天|有空|忙完|不急/u.test(sides[1]))) return false;
   return plain.length === 2 && plain.filter(one => now.test(one)).length === 1 && plain.filter(one => notNow.test(one)).length === 1;
 }
-const agrees = (text: string) => !/[?？]/.test(text) && split(text).every(part => ack.test(part) || /^(?:没事|不急|不着急|你先忙|按你(?:的)?(?:计划|安排|时间)来)$/u.test(part));
+export const agrees = (text: string) => !/[?？]/.test(text) && split(text).every(part => ack.test(part) || /^(?:没事|不急|不着急|你先忙|按你(?:的)?(?:计划|安排|时间)来)$/u.test(part));
 
 type Ask = { id: number; title: string; want: string; next_text: string; question_choices: string; question_rev: number; next_at: number | null; report_by: number | null };
 
