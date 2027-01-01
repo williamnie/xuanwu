@@ -126,6 +126,54 @@ test("核实成补充资料以后可以记进展，不能借它结单、改目�
   expect(x.db.get("select state,title,next_at from todos")).toEqual({ state: "open", title: "查上传", next_at: Date.parse("2027-03-09T10:00") });
 });
 
+const revise = (x: Awaited<ReturnType<typeof desk>>, id: number) => {
+  const row = x.db.get("select * from source_events where id=?", id)!;
+  recordFacts(x.db, [{ v: 1, source: row.source, accountKey: row.account_key, kind: "chat", nativeId: row.native_id, revision: "2", origin: "other", chatKey: row.chat_key, actorKey: row.actor_key,
+    recipientKey: row.recipient_key, direction: "incoming", occurredAt: row.occurred_at, receivedAt: b.clock.now(), ref: row.ref, text: "先别查了" }]);
+};
+for (const stale of ["撤回", "改过"]) test(`原请求或补充${stale}以后，漏填编号也不能凭它改待办`, async () => {
+  const x = await desk(), { ids: [e] } = await x.receive(["请核实上传故障"]);
+  const spoil = (id: number) => stale === "撤回" ? x.db.run("update source_events set unavailable='revoked' where id=?", id) : revise(x, id);
+  await x.track(e, "上传故障"); await x.save("查上传", { sourceId: e });
+  const { ids: [more] } = await x.receive(["附图里的 Safari 上传按钮是灰色。"]);
+  const m = x.db.get("select lower(hex(id)) id,rev from matters")!;
+  expect(await x.use("update_matter", { operation: "supplement", sourceId: more, matterId: "matter:v1:" + m.id, rev: m.rev, reason: "截图" })).toContain("已补充原件");
+  spoil(more);
+  let before = x.snapshot();
+  for (const source of [{ sourceId: more }, {}]) expect(await x.use("save_todo", { id: "T1", known: "按钮是灰的", ...source })).toContain("没做");
+  expect(x.snapshot()).toEqual(before);
+  b.dispose();
+  const y = await desk(), { ids: [first] } = await y.receive(["请核实上传故障"]);
+  await y.track(first, "上传故障"); await y.save("查上传", { sourceId: first });
+  if (stale === "撤回") y.db.run("update source_events set unavailable='revoked' where id=?", first); else revise(y, first);
+  before = y.snapshot();
+  for (const source of [{ sourceId: first }, {}]) for (const change of [{ state: "done" }, { known: "x" }]) expect(await y.use("save_todo", { id: "T1", ...change, ...source })).toContain("没做");
+  expect(y.snapshot()).toEqual(before);
+});
+
+test("一批里夹着别的话：没填编号只能记进展，填对原请求才照常改", async () => {
+  const x = await desk(), { ids: [a, z] } = await x.receive(["请核实上传故障", "另一个需求，做乙页面"]);
+  await x.track(a, "上传故障"); await x.save("查上传", { sourceId: a });
+  expect(await x.use("save_todo", { id: "T1", state: "done" })).toContain("sourceId");
+  expect(await x.use("save_todo", { id: "T1", sourceId: z, known: "x" })).toContain("没做");
+  expect(await x.use("save_todo", { id: "T1", known: "看了一半" })).not.toContain("没做");
+  expect(x.db.get("select state from todos")!.state).toBe("open");
+  expect(await x.use("save_todo", { id: "T1", sourceId: a, state: "done" })).not.toContain("没做");
+});
+
+test("补充资料不能把等着的事改成马上动手，也不能让正在做的停下来干等", async () => {
+  const x = await desk(), first = await x.receive(["请核实上传故障"]);
+  await x.track(first.ids[0], "上传故障"); await x.save("查上传", { sourceId: first.ids[0], next: "check_at", next_at: "2027-03-09 10:00" });
+  const { ids: [e] } = await x.receive(["附图里的 Safari 上传按钮是灰色。"]);
+  const m = x.db.get("select lower(hex(id)) id,rev from matters")!;
+  await x.use("update_matter", { operation: "supplement", sourceId: e, matterId: "matter:v1:" + m.id, rev: m.rev, reason: "截图" });
+  for (const source of [{ sourceId: e }, {}]) expect(await x.use("save_todo", { id: "T1", next: "do_now", next_step: "马上开始处理", ...source })).toContain("没做");
+  expect(x.db.get("select next_kind from todos")!.next_kind).toBe("check_at");
+  expect(await x.use("save_todo", { id: "T1", known: "按钮是灰的", next_step: "先看 Safari" })).not.toContain("没做");
+  x.db.run("update todos set next_kind='do_now',next_at=null");
+  expect(await x.use("save_todo", { id: "T1", next: "wait_for", next_step: "等他再说" })).toContain("没做");
+});
+
 test("主人改自己的单、原件同一回合里改、复查和结果回合照常", async () => {
   const x = await desk(), { ids: [e] } = await x.receive(["请核实上传故障"]);
   await x.track(e, "上传故障"); await x.save("查上传", { sourceId: e });
