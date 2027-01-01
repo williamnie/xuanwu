@@ -14,6 +14,8 @@ const simple=(text:string)=>text.split(/\n> 引用 /)[0].trim();
 const communication=/(?:讲解|宣讲|介绍|演示|先讲|再讲|讲一下|听.{0,6}讲|开个?会|会议|语音|聊(?:聊|一下|一?会|下)?|沟通|讨论|通话|电话|连线|对齐|同步一下|视频会)/u;
 const protectedAction=/(?:提现|银行卡|信用卡|代发|私信|邮件|验证码|开通|签名|口令|密保|打款|收款|金额|积分|额度|预算|消费|账单|转让|录制|签约|转交|发一版|批准|同意执行|允许|授权|权限|账户|账号|密码|密钥|登录|管理员|身份|支付|退款|付钱|付款|充值|下单|转账|扣费|买入|报销|金钱|资金|合同|报价|签字|签署|推送|部署|发布|上线|正式|生产|环境|发版|外发|发信|邀请|合并|删除|删库|执行|重启|回滚|操作|\b(?:approve|auth|access|permission|purchase|payment|merge|release|prod|dev|deploy|push|admin|owner)\b)/iu;
 const narrow=(s:string)=>simple(s).replace(/[\s，,、。！!~～]/gu,"");
+/** 句末的语气词和表情不改变意思。“吗”“呢”是在问，不能去掉。 */
+const settled=(s:string)=>narrow(s).replace(/(?:[哈呀啊哦啦喽咯]|\p{Extended_Pictographic}|\uFE0F)+$/u,"");
 const now= /^(?:好(?:的)?|可以|那就|就)?(?:现在|马上|这会儿|咱们|我们|开始|先|直接|来){0,3}(?:开个?会|开会聊|语音(?:通话)?|连线|打电话|通话|聊(?:聊|一下|一会儿?|下)?|沟通(?:一下)?|讨论(?:一下)?)(?:吧|哈|了|呀|啊)?$/u;
 const other= /^(?:等会儿?|一会儿?|等下|待会儿?|稍等|稍后|晚点|改天|不急|暂不|先不|之后|推迟|先忙|继续修|先修|先处理|先解决|先排查|先改|继续处理|先改完|先把)(?:手头的?|当前的?|现有的?)?(?:问题|故障|[Bb][Uu][Gg]|工作|缺陷|任务|手头|事情|开会|聊|沟通|通话|语音)?(?:完|好|修完|忙完)?(?:再聊|再说|再开会|再沟通)?(?:吧)?$/u;
 const written=/^(?:用|发|直接|选|先)?(?:文字|打字|文字版|文字消息)(?:沟通|说明|讨论|讲解|介绍|聊)?(?:就好|就行|吧|即可|好了)?$/u;
@@ -34,7 +36,7 @@ function option(raw:string) {
 function clearChoice(content:string,choices:string[],reply:string) {
   const kinds=choices.map(option);
   if(!communication.test(content)||kinds.length!==2 || !kinds[0] || !kinds[1] || kinds[0]===kinds[1])return false;
-  return kinds.includes(written.test(narrow(reply))?"written":"sync");
+  return kinds.includes(written.test(settled(reply))?"written":"sync");
 }
 
 const readSql=`select s.*,p.reply_to from source_events s left join source_parts p on p.source_id=s.id
@@ -97,7 +99,7 @@ function directReply(core:Core,req:ChatFact,reply:ChatFact,sourceId:number) {
     if (!/^(?:行|好的?)?(?:等我|我|让我|我这边)?(?:先)?(?:准备|找|调试|连|接|收拾)(?:一下|下|好|个)[\p{Script=Han}]{0,6}$/u.test(narrow(f.text)))return false;
     prepared=true;
   }
-  const text=narrow(reply.text);
+  const text=settled(reply.text);
   return written.test(text) || now.test(text) || headset.test(text) || !!(q || prepared) && /^(?:可以了?|好的?|行|ok{1,3})(?:现在|那就)?(?:来吧|开始吧|来|开始)$/iu.test(text);
 }
 
