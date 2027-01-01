@@ -13,6 +13,7 @@ import type { ChatFact, Obligation } from "./contracts.ts";
 import { subjectVersion } from "../subjects.ts";
 import { faultParts, missingPart, noteParts, sameOpenScope } from "./coverage.ts";
 import { missedQuestion, retireAnsweredQuestion } from "./answeredQuestion.ts";
+import { deferQuestion } from "./ownerDeferral.ts";
 import { supplement } from "./supplement.ts";
 import { continueRelease } from "./releaseFollowup.ts";
 import { continueOwner } from "./ownerFollowup.ts";
@@ -171,6 +172,7 @@ function apply(core: Core, turn: Turn, args: Args) {
   if (args.answeredQuestion && (op!=="respond" || !args.sourceId || !args.matterId || !args.rev || !args.obligationId ||
       [args.goal,args.environment,args.project,args.dueWords,args.checkAt,args.waitingForPeer,args.independent].some(v=>v!==undefined)))
     throw new Refused("核对已回答的沟通问题只用 respond、原件、事项、版本和责任编号");
+  let deferred: string | undefined;
   const answered = args.answeredQuestion ?? (op === "respond" ? missedQuestion(core,turn,{...args,sourceId}) : undefined);
   if (op === "supplement") {
     const extra = (["goal","environment","project","dueWords","checkAt","waitingForPeer","independent"] as const).filter(k => args[k] !== undefined);
@@ -296,6 +298,7 @@ function apply(core: Core, turn: Turn, args: Args) {
     }
     advance(db, id, ob, op === "notify" ? "notified" : ob.progress === "pending" ? "responded" : ob.progress, request,
       op === "notify" ? args.reason : undefined);
+    if (op === "respond" && !answered) deferred = deferQuestion(core,turn,f,sourceId,id,rev,ob,check);
   } else if (op === "waive") {
     if (!ob) throw new Refused("没有明确的免回依据");
     if (!owner) verifyWaiver(core, id, rev, f, ob, snap.obligations, args.segmentId);
@@ -340,5 +343,5 @@ function apply(core: Core, turn: Turn, args: Args) {
   progress(db,id,sourceId,earlier?prior!.next_ref:args.reason,now,earlier?undefined:check);
   if (op === "notify" || op === "waive" || op === "fulfilled") settle(db,id);
   db.run("update matters set next_at=null,next_ref=null where id=? and state in ('closed','cancelled')", key);
-  return { text: "已记录事项 " + snap.matterId + "（第 " + rev + " 版）" + (ob ? "，责任 " + ob.id : ""), oid: ob?.id };
+  return { text: "已记录事项 " + snap.matterId + "（第 " + rev + " 版）" + (ob ? "，责任 " + ob.id : "") + (deferred ?? ""), oid: ob?.id };
 }

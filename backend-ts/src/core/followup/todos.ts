@@ -275,6 +275,13 @@ export class Todos {
     catch (error) { if (error instanceof Refused) return null; throw error; }
   }
 
+  /** 只把问主人时间的那道题收起来，改成到点核对。不改别的，也不生成他的回答。 */
+  postpone(id: number, questionRev: number, at: number, step: string): void {
+    const old = this.row(id);
+    if (!old || old.state !== "open" || old.next_kind !== "ask_owner" || old.question_rev !== questionRev) throw new Refused("待办已经变了，请重新读取");
+    this.update(old, { next_kind: "wait_for", next_text: step, next_at: at, question_choices: "[]", question_rev: questionRev + 1 }, old.rev);
+  }
+
   private update(old: TodoRow, fields: Fields, rev: number) {
     const { store, clock } = this.core;
     const values = Object.entries(fields);

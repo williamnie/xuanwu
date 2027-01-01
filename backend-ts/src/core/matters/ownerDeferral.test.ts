@@ -125,3 +125,11 @@ test("对方引用主人的话，只有核实过的推后才接得上；带新�
   await z.respond(plain);
   expect(await z.supplement(await z.back("好的，按你计划来", plain))).toContain("没做");
 });
+
+test("记回应以前对方已经应了一声，照样收起；选项是先后顺序的也算时间问题", async () => {
+  const x = await scene({ text: "先修清单，还是先忙手头的？", choices: ["先修清单", "先忙手头的项目"] }), own = await x.say(later), turn = x.core.loop.current!;
+  await x.back("好的，按你计划来", own);
+  x.core.loop.current = turn;
+  await x.respond(own);
+  expect(x.card()).toMatchObject({ state: "open", next_kind: "wait_for" });
+});

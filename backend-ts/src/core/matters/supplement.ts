@@ -8,6 +8,7 @@ import { Refused, type Turn } from "../turn.ts";
 import type { ChatFact, Evidence, Obligation } from "./contracts.ts";
 import { key } from "./decisions/evidence.ts";
 import { loadMatter } from "./integration.ts";
+import { DEFERRED } from "./ownerDeferral.ts";
 import { readChat } from "./sources.ts";
 import { linkMatter, matterKey, recordFacts } from "./store.ts";
 
@@ -77,6 +78,8 @@ export function matchingQuote(core: Core, f: ChatFact, sourceId: number, mid: Bu
     if (row.id===requestId) return key(ref)===key(ob.request) && (!ref.segmentId || ref.segmentId===ob.request.segmentId);
     if (db.get(`select 1 from matter_links where matter_id=? and entity_type='supplement' and entity_id=?
       and role=? and from_rev=? and to_rev is null`,mid,String(row.id),ob.id,rev)) return true;
+    // 已核实是主人对这一项说“晚点再弄”的那句，对方接着它说的还是同一件事。
+    if (db.get(`select 1 from matter_links where matter_id=? and entity_type='${DEFERRED}' and entity_id=? and role=? and from_rev=? and to_rev is null`,mid,String(row.id),ob.id,rev)) return true;
     // 中间问句可以是主人对原申请人的追问；已经进入另一项工作、另有委托或待定变更时不跨过去。
     if (!parent.replyTo || db.get("select 1 from matter_events where source_id=?",row.id) ||
         db.get("select 1 from first_request_checks where source_id=?",row.id) ||

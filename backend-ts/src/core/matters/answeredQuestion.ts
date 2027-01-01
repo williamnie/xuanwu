@@ -12,7 +12,7 @@ export interface AnsweredQuestion { todo:number; questionRev:number; requestId:n
 interface Input { sourceId:number; matterId:string; rev:number; obligationId:string; answeredQuestion:AnsweredQuestion }
 const simple=(text:string)=>text.split(/\n> 引用 /)[0].trim();
 const communication=/(?:讲解|宣讲|介绍|演示|先讲|再讲|讲一下|听.{0,6}讲|开个?会|会议|语音|聊(?:聊|一下|一?会|下)?|沟通|讨论|通话|电话|连线|对齐|同步一下|视频会)/u;
-const protectedAction=/(?:提现|银行卡|信用卡|代发|私信|邮件|验证码|开通|签名|口令|密保|打款|收款|金额|积分|额度|预算|消费|账单|转让|录制|签约|转交|发一版|批准|同意执行|允许|授权|权限|账户|账号|密码|密钥|登录|管理员|身份|支付|退款|付钱|付款|充值|下单|转账|扣费|买入|报销|金钱|资金|合同|报价|签字|签署|推送|部署|发布|上线|正式|生产|环境|发版|外发|发信|邀请|合并|删除|删库|执行|重启|回滚|操作|\b(?:approve|auth|access|permission|purchase|payment|merge|release|prod|dev|deploy|push|admin|owner)\b)/iu;
+export const protectedAction=/(?:提现|银行卡|信用卡|代发|私信|邮件|验证码|开通|签名|口令|密保|打款|收款|金额|积分|额度|预算|消费|账单|转让|录制|签约|转交|发一版|批准|同意执行|允许|授权|权限|账户|账号|密码|密钥|登录|管理员|身份|支付|退款|付钱|付款|充值|下单|转账|扣费|买入|报销|金钱|资金|合同|报价|签字|签署|推送|部署|发布|上线|正式|生产|环境|发版|外发|发信|邀请|合并|删除|删库|执行|重启|回滚|操作|\b(?:approve|auth|access|permission|purchase|payment|merge|release|prod|dev|deploy|push|admin|owner)\b)/iu;
 const narrow=(s:string)=>simple(s).replace(/[\s，,、。！!~～]/gu,"");
 /** 句末的语气词和表情不改变意思。“吗”“呢”是在问，不能去掉。 */
 const settled=(s:string)=>narrow(s).replace(/(?:[哈呀啊哦啦喽咯]|\p{Extended_Pictographic}|\uFE0F)+$/u,"");
