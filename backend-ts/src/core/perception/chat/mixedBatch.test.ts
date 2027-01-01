@@ -24,7 +24,7 @@ async function setup(type:"direct"|"group"="direct", plugin="dingtalk") {
     const id="message"+(++sequence);
     hooks.event({type:"event",id,chat:{key:"room",type,label:"同名会话"},sender:{key:sender,name:"同名"},
       occurred_at:new Date(b.clock.now()+(time??sequence)*1000).toISOString(),text,is_self:sender==="mine",truncated:false,
-      reply_target:type==="direct" ? {chat:"direct",conversationId:"room",openDingtalkId:"p"} : null,
+      reply_target:type==="direct" ? {chat:"direct",conversationId:"room",openDingtalkId:"p"} : {chat:"group",conversationId:"room"},
       thread_key:"",url:null,hints:{mentions_self:sender!=="mine",...hints}},"org:verified");
     return id;
   }
@@ -134,4 +134,41 @@ test("飞书私聊只翻看过的历史本人发言不能冒充实时答复",asy
     x.flush();
     expect(x.mail("p").note??"").not.toContain("旧历史");
   }finally{db.close();}
+});
+
+test("本轮混批按发生时间给主脑原件、发言身份和精确引用，不泄漏原生编号", async()=>{
+  const {mixedOriginals}=await import("./mixed.ts");
+  const x=await setup();
+  const first=x.say("p","核对甲版本",{},3);
+  const second=x.say("p","核对乙版本",{},2);
+  const own=x.say("mine","甲要哪个环境？",{quoted_message_id:first},4);
+  x.flush();
+  const mail=x.mail("p");
+  const turn={from:"other",mails:[mail]} as Turn;
+  const lines=mixedOriginals(x.core,turn).join("\n");
+  const position=(id:string)=>lines.indexOf("E"+x.source(id));
+  expect(position(second)).toBeGreaterThanOrEqual(0);
+  expect(position(first)).toBeGreaterThan(position(second));
+  expect(position(own)).toBeGreaterThan(position(first));
+  expect(lines).toContain('"引用":"E'+x.source(first)+'"');
+  expect(lines).toContain("本人发言");
+  expect(lines).not.toMatch(/message[0-9]|org:verified/);
+  expect(mixedOriginals(x.core,{...turn,mails:[{...mail,sender:"dingtalk:q"}]})).toEqual([]);
+  x.db.run("update source_events set unavailable='deleted' where id=?",x.source(first));
+  expect(mixedOriginals(x.core,turn)).toEqual([]);
+});
+
+test("本人未点名群发不替别人作答，任务回话上下文不会披露给另一人的话",async()=>{
+  const x=await setup("group");
+  x.say("p","核实项目版本");
+  x.flush();
+  const mail=x.mail("p");
+  x.say("mine","这版你们看一下");
+  x.say("mine","这是给乙的内部说明",{mention_keys:["q"]});
+  x.say("mine","发给甲的版本说明",{mention_keys:["p"]});
+  x.flush();
+  const ctx=x.core.actions.get("dingtalk_send")!.replyContext!(mail)!;
+  expect(ctx.text).toContain("发给甲的版本说明");
+  expect(ctx.text).toContain("未核实收件人");
+  expect(ctx.text).not.toMatch(/给乙的内部说明|这版你们看一下/);
 });
