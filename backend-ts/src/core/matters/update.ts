@@ -11,7 +11,7 @@ import { loadMatter, saveObligations } from "./integration.ts";
 import { linkMatter, matterKey, recordFacts } from "./store.ts";
 import type { ChatFact, Obligation } from "./contracts.ts";
 import { subjectVersion } from "../subjects.ts";
-import { faultParts, missingPart, noteParts } from "./coverage.ts";
+import { faultParts, missingPart, noteParts, sameOpenScope } from "./coverage.ts";
 import { supplement } from "./supplement.ts";
 import { continueRelease } from "./releaseFollowup.ts";
 import { continueOwner } from "./ownerFollowup.ts";
@@ -230,6 +230,8 @@ function apply(core: Core, turn: Turn, args: Args) {
         !turn.mails.some(m=>db.get("select 1 from commitment_checks where inbox_id=? and source_id=? and check_key=?",
           m.id,sourceId,"scope:"+key.toString("hex").toUpperCase()+":"+rev+":"+sourceId+":"+part)))
         throw new Refused("逐项核对需要当前原件的分句、目标、事项编号和版本");
+      const active=sameOpenScope(core,id,rev,sourceId,f,part,goal,args);
+      if (active) return active;
       const same=snap.obligations.find(o=>sourceKey(o.request)===sourceKey(request) && o.deliverableKey===goal);
       if (same && same.request.segmentId===part)
         return {text:"这一分句的目标已经登记，继续沿用原责任 "+same.id,oid:same.id};

@@ -1,3 +1,5 @@
+import { visibleHistory } from "../knowledge/visibility.ts";
+import { environment } from "../packages/delivery/deploymentRead.ts";
 import { digest } from "../knowledge/store.ts";
 import type { Store } from "../db.ts";
 import type { Core } from "../core.ts";
@@ -6,16 +8,34 @@ import { matterKey, linkMatter, recordFacts } from "./store.ts";
 import { readableRequest } from "./supplement.ts";
 import { redactSensitiveText } from "../../util/redact.ts";
 
+/** 无编号时，只把明确的请求或验收目标升为阻止自动结单的核对项。 */
+function requestLine(raw:string,criteria:boolean) {
+  const s=raw.trim().replace(/^@[^\s]+\s+/u,"").replace(/^(?:验收|通过)(?:标准|条件|要求|目标)?\s*[:：]\s*/u,"");
+  if (/^(?:补充说明|背景|备注|截图|附件|示例|上次|上版|之前|我已|昨天|已完成|已处理|无需|不用|暂不|已经)/u.test(s)) return false;
+  if (/^(?:请(?:你|您)?|麻烦(?:你|您)?|劳烦|烦请|帮(?:我|忙|我们)|需要你|希望你|务必|必须|要求|[Pp]lease\s+).+/u.test(s)) return true;
+  if (/^(?:部署|发布|修复|调整|排查|核实|核对|检查|验证|新增|增加|添加|删除|移除|恢复|完善|接入|导出|提供|修改|补充)(?!完成|成功|记录|说明|日志|结果|时间|地址|情况|原因|详情|失败|过程|环境|方案|人员|文档|了).+/u.test(s)) return true;
+  if (/(?:必须|应当|应该|不得|不应|需要|确保|要能|须(?:在|从|有|支持)|应(?:在|从|当|能|可|支持|显示|保持|达到|满足)|\b(?:should|must)\b)/iu.test(s)) return true;
+  return criteria && /(?:一致|正确|正常|不变|同步|可用|完整|有效|小于|大于|最多|至少|以内|不超过|低于|高于|能够|不允许|显示|[<>≤≥])/u.test(s);
+}
+
+function required(f:ChatFact) {
+  const parts=f.segments??[];
+  const listed=parts.filter(p=>/(?:^|\s)\d{1,2}[、：:.)）]/u.test(p.text)).length>=2;
+  const criteria=/(?:验收|通过)(?:标准|条件|要求|目标)?\s*[:：]/u.test(f.text.split(/\n> 引用 /)[0]);
+  const requests=parts.filter(p=>requestLine(p.text,criteria)||possibleFault(p.text));
+  const mandatory=new Set(requests.length>=2 ? requests.map(p=>p.id) : []);
+  for(const p of parts) if (listed || /^\s*(?:另外|另请|还有|同时|以及|并且)/u.test(p.text)) mandatory.add(p.id);
+  return mandatory;
+}
+
 /** 位置属于原件，责任和核对结论属于当时的事项版本。无语义证据时只安排核对，不推断每段都是任务。 */
 export function noteParts(db:Store, id:string, rev:number, sourceId:number, f:ChatFact) {
   if (f.origin!=="other" || f.unavailable || !f.segments || f.segments.length<2) return;
-  const listed = f.segments.filter(s=>/(?:^|\s)\d{1,2}[、：:.)）]/u.test(s.text)).length>=2 ||
-    f.segments.some(s=>/^\s*(?:另外|另请|还有|同时|以及|并且)/u.test(s.text));
-  const repeatedFaults=f.segments.filter(p=>possibleFault(p.text)).length>=2;
+  const points=required(f);
   for (const part of f.segments) {
     if (!part.text.trim() || part.text.trimStart().startsWith("> 引用 ") ||
       /^(?:谢谢|谢谢啦|辛苦了|好的|收到|感谢|多谢|OK)[。!！,，~～\s]*$/iu.test(part.text.trim())) continue;
-    linkMatter(db,id,{type:listed||repeatedFaults?"scope_point":"scope_note",entityId:String(sourceId),role:part.id,fromRev:rev});
+    linkMatter(db,id,{type:points.has(part.id)?"scope_point":"scope_note",entityId:String(sourceId),role:part.id,fromRev:rev});
   }
 }
 
@@ -99,4 +119,35 @@ export function preserveFaults(core:Core,sourceId:number,f:ChatFact) {
   recordFacts(db,[f],{matter:{id,goal:"核实同一来信中的不同问题"}});
   noteParts(db,id,1,sourceId,f);
   db.run(`update matters set next_ref='等待逐项核对原件' where id=?`,matterKey(id));
+}
+
+/** 复查只复用可核实的在办范围，不把它当作已交付。任务结束或内容缩减后仍需按结果核实。 */
+export function sameOpenScope(core:Core,id:string,rev:number,source:number,f:ChatFact,segmentId:string,
+  goal:string,scope:{environment?:string;project?:string;waitingForPeer?:boolean}) {
+  const fragment=f.segments?.find(s=>s.id===segmentId)?.text;
+  if(!fragment || scope.waitingForPeer) return;
+  const clean=(s:string)=>s.normalize("NFKC").replace(/^\s*(?:\d+[.、:)]\s*)?(?:请你?|麻烦你?|帮我|帮忙)?/u,"").replace(/[\s。；;，,！!]/gu,"");
+  const clause=clean(fragment);
+  if(clause.length<4 || !clean(goal).includes(clause)) return;
+  const mid=matterKey(id);
+  const bound=core.store.all(`select o.id,o.deliverable,t.id tid,t.want,d.target_json
+    from matter_obligations o join matter_links l on l.matter_id=o.matter_id and l.role=o.id
+      and l.entity_type='obligation_todo' and l.from_rev=? and l.to_rev is null
+    join matter_links b on b.matter_id=l.matter_id and b.entity_id=l.entity_id and b.from_rev=l.from_rev
+      and b.entity_type='todo' and b.role='owner' and b.to_rev is null
+    join todos t on t.id=cast(l.entity_id as integer) and t.state='open' and t.who='agent'
+    left join matter_delivery_targets d on d.matter_id=o.matter_id and d.obligation_id=o.id
+    where o.matter_id=? and o.request_id=? and o.segment_id is null and o.progress in ('pending','responded')
+      and o.responsible_key=? and json_extract(o.beneficiary_key,'$.recipientKey')=? limit 2`,
+    rev,mid,source,f.accountKey,f.actorKey);
+  if(bound.length!==1 || !readableRequest(core,mid)) return;
+  const [prior]=bound;
+  const target=prior.target_json ? JSON.parse(prior.target_json) : {};
+  const env=environment(fragment);
+  if (scope.project && scope.project!==target.project || scope.environment && (environment(scope.environment)??scope.environment)!==target.environment ||
+    env && target.environment && env!==target.environment || !visibleHistory(core,"todos",prior.tid)) return;
+  const tasks=core.store.all("select task from jobs where todo=? and state in ('running','deferred')",prior.tid);
+  const docs=[prior.deliverable,prior.want,...tasks.map(t=>t.task)];
+  if(docs.some(s=>!s || !clean(s).includes(clause) || /暂不|未做|不含|不做|排除|不包括|不处理|仅做|仅处理|不要|不用|取消|先别|跳过|无需/u.test(s))) return;
+  return "沿用登记过这个验收点的 T"+prior.tid+"，尚未据此验收或通知";
 }
