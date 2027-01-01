@@ -12,6 +12,7 @@ import { linkMatter, matterKey, recordFacts } from "./store.ts";
 import type { ChatFact, Obligation } from "./contracts.ts";
 import { subjectVersion } from "../subjects.ts";
 import { faultParts, missingPart, noteParts, sameOpenScope } from "./coverage.ts";
+import { retireAnsweredQuestion } from "./answeredQuestion.ts";
 import { supplement } from "./supplement.ts";
 import { continueRelease } from "./releaseFollowup.ts";
 import { continueOwner } from "./ownerFollowup.ts";
@@ -23,6 +24,9 @@ export const UpdateSchema = Type.Object({
   sourceId: Type.Optional(Type.Integer({ minimum: 1, description: "当前原件 E 后的数字。主人当面交代时可省略" })),
   segmentId: Type.Optional(text), obligationId: Type.Optional(Type.String({ minLength: 1, maxLength: 2048 })),
   rev: Type.Optional(Type.Integer({ minimum: 1 })),
+  answeredQuestion: Type.Optional(Type.Object({
+    todo: Type.Integer({ minimum: 1 }), questionRev: Type.Integer({ minimum: 1 }), requestId: Type.Integer({ minimum: 1 }),
+  }, { additionalProperties: false, description: "只用本人原会话中已明确作答的普通沟通候选，随 respond 提交。不能授权操作" })),
   independent: Type.Optional(Type.Boolean({ description: "本人另有新事项，已核对与原调查无关才填 true" })),
   waitingForPeer: Type.Optional(Type.Boolean({ description: "对方本人答应交给主人时填 true。兑现后用 fulfilled 核对后续原件" })),
   operation: Type.Union(operations.map(v => Type.Literal(v))),
@@ -160,6 +164,9 @@ export function updateMatter(core: Core, turn: Turn, args: Args) {
 function apply(core: Core, turn: Turn, args: Args) {
   const db = core.store, { sourceId, f } = sourceOf(core, turn, args);
   const now = core.clock.now(), op = args.operation;
+  if (args.answeredQuestion && (op!=="respond" || !args.sourceId || !args.matterId || !args.rev || !args.obligationId ||
+      [args.goal,args.environment,args.project,args.dueWords,args.checkAt,args.waitingForPeer,args.independent].some(v=>v!==undefined)))
+    throw new Refused("核对已回答的沟通问题只用 respond、原件、事项、版本和责任编号");
   if (op === "supplement") {
     if ([args.goal,args.environment,args.project,args.dueWords,args.checkAt,args.waitingForPeer,args.independent].some(v => v !== undefined))
       throw new Refused("补充资料不能同时变更目标、责任或复查时间");
@@ -203,7 +210,7 @@ function apply(core: Core, turn: Turn, args: Args) {
   const goal = args.goal?.trim() || old!.goal;
   const check = args.checkAt ? parseLocal(args.checkAt, core.todos.zone) : undefined;
   if (check !== undefined && (!Number.isFinite(check) || check <= now)) throw new Refused("请指定将来的复查时间");
-  if ((op === "track" || op === "respond" && args.matterId) && f.origin === "owner") {
+  if (!args.answeredQuestion && (op === "track" || op === "respond" && args.matterId) && f.origin === "owner") {
     const linked = continueOwner(core,turn,sourceId,f,{...args, segmentId:segment(f,args)},check);
     if (linked) return linked;
   }
@@ -269,6 +276,9 @@ function apply(core: Core, turn: Turn, args: Args) {
     if (!ob || ob.responsibleKey !== ob.beneficiary.accountKey || owner || f.origin !== "owner" || f.direction !== "outgoing" || f.recipientKey !== ob.beneficiary.recipientKey
       || f.source !== ob.beneficiary.source || f.accountKey !== ob.beneficiary.accountKey)
       throw new Refused("未核实主人向当事人作出的答复");
+    if (args.answeredQuestion) {
+      retireAnsweredQuestion(core,turn,{sourceId,matterId:id,rev,obligationId:ob.id,answeredQuestion:args.answeredQuestion});
+    }
     if (op === "notify") {
       verifyNotice(core, id, rev, f, ob);
       cancelDrafts(core, id, "主人已亲自通知，这份草稿不再发送", ob.id);

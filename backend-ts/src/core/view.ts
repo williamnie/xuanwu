@@ -1,3 +1,4 @@
+import { answeredQuestionHints } from "./matters/answeredQuestion.ts";
 import { mixedRiskContext } from "./perception/chat/mixedRisk.ts";
 import { mixedOriginals } from "./perception/chat/mixed.ts";
 import { commitmentContext } from "./perception/commitments/index.ts";
@@ -61,7 +62,7 @@ export function viewText(core: Core, turn: Turn): string {
   // 不能让它们挤掉本轮要核实的原件正文。
   const check = mixedRiskContext(core,turn) || commitmentContext(core, turn);
   if (check) return [...lines, check].join("\n");
-  lines.push(...mixedOriginals(core,turn));
+  lines.push(...mixedOriginals(core,turn), ...answeredQuestionHints(core,turn));
   lines.push(...personLines(core, turn));
   if (turn.from === "other" || turn.from === "ai") {
     // 外部来信只带当前来信人与可信关联。不能从全局待办、备忘和操作流水回灌其他对话。
