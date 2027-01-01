@@ -144,7 +144,7 @@ export function buildTools(core: Core, helper?: Helper): ToolDefinition[] {
     }),
     tool("save_todo", "新建或更新待办。外部来信需要主人选择时直接用 ask_owner，不要重复记提问待办。省略的字段沿用原值。下次复查、个人响铃和最晚答复各自独立。", Type.Object({
       id: O("更新哪一件，例如 T3；新建就不填"),
-      sourceId: Type.Optional(Type.Integer({ minimum: 1, description: "当前来信的 E 原件号。合批多件时逐件指定，不能用别的会话。来信人直接提的新事会一起登记" })),
+      sourceId: Type.Optional(Type.Integer({ minimum: 1, description: "当前来信的 E 原件号。合批多件时逐件指定，不能用别的会话。能不能直接用看眼前情况，写着要先说清的先 update_matter" })),
       title: O("几个字的名字，新建必填"),
       want: O("要的结果和要求，新建必填"),
       known: O("现在知道的情况，整段改写"),

@@ -55,20 +55,47 @@ function fromSender(core: Core, mail: Mail, f: ChatFact) {
 
 const shifts = /先别|先不|别再|不用|不要|不必|暂停|暂缓|取消|撤销|撤回|停掉|停下|等一等|等等|稍等|改成|改为|改到|换成|换到|改期|延后|推迟|提前|另外|同意|批准|确认过|没问题|已经|收到|\b(?:stop|cancel|pause|hold|instead|approved?|postpone)\b/iu;
 
+type Found = ReturnType<typeof originalsOf>[number];
 /**
- * 第一次就指着一条新原件提问或建待办，替主脑补上登记。只认来信人本人明确提出的一件事。
- * 知会、改口、叫停、确认、带引用的话和同一会话还有在办的事，都要主脑先说清是哪种。
+ * 这条原件现在能不能直接拿来提问或建待办。只看不写，提示和拒绝用的是同一份判断。
+ * 只认来信人本人明确提出的一件事。知会、改口、叫停、确认、带引用的话和同一会话还有在办的事，都要主脑先说清是哪种。
  */
+function claimState(core: Core, { id, f, mail }: Found): { kind: "registered" | "auto" | "explicit" } | { kind: "related"; related: string[] } {
+  if (core.store.get("select 1 from matter_events where source_id=?", id)) return { kind: "registered" };
+  const text = words(f), ask = text.split(/[，,。；;！!\n]/).some(one => requestLine(one, false)) || asksOnly(text);
+  if (!fromSender(core, mail, f) || f.replyTo || shifts.test(text) || !ask || faultParts(core, f).length) return { kind: "explicit" };
+  const related = core.chain.relatedTo(mail, f, id);
+  return related.length ? { kind: "related", related } : { kind: "auto" };
+}
+
+/** 眼前情况里的一行：每条原件能不能直接用。只说登记的规则，不替主脑判断对方要什么。 */
+export function originalHints(core: Core, turn: Turn): string[] {
+  if (!["other", "feed"].includes(turn.from)) return [];
+  const all = new Map(originalsOf(core, turn).map(one => [one.id, one])), groups = new Map<string, string[]>();
+  const first = new Set<string>();
+  for (const one of [...all.values()].slice(-16)) {
+    const state = claimState(core, one).kind, chat = JSON.stringify([one.f.source, one.f.accountKey, one.f.chatKey, one.f.actorKey]);
+    // 登记了同批的前一件，后一件就成了“同会话还有在办的”。提前说，免得第二次才被拦。
+    const kind = state === "auto" && first.has(chat) ? "batch" : state;
+    if (state === "auto") first.add(chat);
+    groups.set(kind, [...groups.get(kind) ?? [], "E" + one.id]);
+  }
+  const say = ([["registered", "已登记"], ["auto", "可直接填 sourceId 提问或建待办"], ["batch", "是同批的另一件，先单独 track 再用"], ["related", "同会话有在办的，先分清是补充还是另一件"], ["explicit", "先用 update_matter 说清是什么"]] as const)
+    .flatMap(([kind, text]) => groups.has(kind) ? [groups.get(kind)!.join("、") + " " + text] : []);
+  if (!say.length) return [];
+  const ways = ["batch", "related", "explicit"].some(kind => groups.has(kind)) ? "。补充用 supplement，新事用 track 加 goal，知会用 ignore" : "";
+  return ["原件能不能直接用（只是登记规则，不代表要办）：" + say.join("；") + ways];
+}
+
+/** 第一次就指着一条新原件提问或建待办，替主脑补上登记。 */
 export function claimOriginal(core: Core, turn: Turn, sourceId: number, goal?: string) {
   if (!["other", "feed"].includes(turn.from)) return;
-  const { f, mail } = currentOriginal(core, turn, sourceId);
-  if (core.store.get("select 1 from matter_events where source_id=?", sourceId)) return;
-  const text = words(f), ways = `新的事用 update_matter 的 track（sourceId=${sourceId} 加 goal），补充资料用 supplement，只是知会用 ignore，再接着做`;
-  const ask = text.split(/[，,。；;！!\n]/).some(one => requestLine(one, false)) || asksOnly(text);
-  if (!fromSender(core, mail, f) || f.replyTo || shifts.test(text) || !ask || faultParts(core, f).length)
+  const one = currentOriginal(core, turn, sourceId), state = claimState(core, one);
+  if (state.kind === "registered") return;
+  const text = words(one.f), ways = `新的事用 update_matter 的 track（sourceId=${sourceId} 加 goal），补充资料用 supplement，只是知会用 ignore，再接着做`;
+  if (state.kind === "explicit")
     throw new Refused(`E${sourceId} 还没登记，也看不出是来信人直接提的一件新事。先核对原话：${ways}`);
-  const related = core.chain.relatedTo(mail, f, sourceId);
-  if (related.length) throw new Refused(`同一会话还有在办的事，先分清 E${sourceId} 是补充还是另一件。${ways}。在办的：\n${related.join("\n")}`);
+  if (state.kind === "related") throw new Refused(`同一会话还有在办的事，先分清 E${sourceId} 是补充还是另一件。${ways}。在办的：\n${state.related.join("\n")}`);
   updateMatter(core, turn, { operation: "track", sourceId, goal: (goal?.trim() || text).slice(0, 300), reason: "来信人直接提出的请求" });
   if (!turn.trackedSources?.has(sourceId)) throw new Refused(`E${sourceId} 接着原来的安排，先用 update_matter 核对它属于哪件事`);
 }

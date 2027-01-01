@@ -71,5 +71,5 @@ export function deferQuestion(core: Core, turn: Turn, f: ChatFact, sourceId: num
   core.todos.postpone(ask.id, ask.question_rev, at, "主人说晚点再安排，还没同意动手。到时核对进展，要他定时间再问一次");
   linkMatter(db, matterId, { type: DEFERRED, entityId: String(sourceId), role: ob.id, fromRev: rev });
   core.journal.add("mark", { text: `${DEFERRED}:T${ask.id}:${ask.question_rev}`, turn: turn.id, status: JSON.stringify({ sourceId, matterId, rev, obligationId: ob.id }) });
-  return `。主人要晚点再安排，T${ask.id} 不再问他时间，到点再核对；还没同意动手`;
+  return `。主人要晚点再安排，T${ask.id} 不再问他时间，到点再核对，这一项已收起，不用再 save_todo 或 resolve；还没同意动手`;
 }

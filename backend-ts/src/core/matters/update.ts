@@ -37,6 +37,8 @@ export const UpdateSchema = Type.Object({
   environment: Type.Optional(text), project: Type.Optional(text),
 }, { additionalProperties: false });
 
+/** 这些改的是主人的决定，不是主人的回合一律不许。眼前情况照这份写。 */
+export const OWNER_ONLY: readonly string[] = ["pause", "resume", "adopt", "withdraw", "resolve"];
 export const GuideSchema = Type.Object({
   job: Type.String({ pattern: "^J[1-9][0-9]*$" }),
   purpose: Type.Union([Type.Literal("assess"), Type.Literal("pause"), Type.Literal("resume"), Type.Literal("cancel")]),
@@ -147,6 +149,14 @@ function verifyWaiver(core: Core, id: string, rev: number, f: ChatFact, ob: Obli
     throw new Refused("没有指向这项结果的免回依据，请核对具体版本或原请求");
 }
 
+/** 回应记下了，但没核实成那道题的答案。说清楚还挂着，免得主脑去结它。 */
+function stillAsking(db: Core["store"], key: Buffer, rev: number, oid: string) {
+  const ids = db.all(`select distinct t.id from matter_links l join todos t on l.entity_type='todo' and l.entity_id=cast(t.id as text) where l.matter_id=? and l.role='owner' and l.from_rev=? and l.to_rev is null
+    and t.state='open' and t.next_kind='ask_owner' and ((select count(*) from matter_obligations where matter_id=l.matter_id)=1 or exists(select 1 from matter_links x where x.matter_id=l.matter_id
+      and x.entity_type='obligation_todo' and x.entity_id=l.entity_id and x.role=? and x.from_rev=l.from_rev and x.to_rev is null)) order by t.id limit 3`, key, rev, oid).map(row => "T" + row.id);
+  return ids.length ? "。" + ids.join("、") + " 还在等主人回答，这句没核实成它的答案，不要再用 save_todo 或 resolve 去结" : "";
+}
+
 export function updateMatter(core: Core, turn: Turn, input: Args) {
   // 没勾的选项和没填一样，不能当成要改责任。
   const { waitingForPeer, independent, ...rest } = input;
@@ -172,7 +182,7 @@ function apply(core: Core, turn: Turn, args: Args) {
   if (args.answeredQuestion && (op!=="respond" || !args.sourceId || !args.matterId || !args.rev || !args.obligationId ||
       [args.goal,args.environment,args.project,args.dueWords,args.checkAt,args.waitingForPeer,args.independent].some(v=>v!==undefined)))
     throw new Refused("核对已回答的沟通问题只用 respond、原件、事项、版本和责任编号");
-  let deferred: string | undefined;
+  let note = "";
   const answered = args.answeredQuestion ?? (op === "respond" ? missedQuestion(core,turn,{...args,sourceId}) : undefined);
   if (op === "supplement") {
     const extra = (["goal","environment","project","dueWords","checkAt","waitingForPeer","independent"] as const).filter(k => args[k] !== undefined);
@@ -291,6 +301,7 @@ function apply(core: Core, turn: Turn, args: Args) {
       throw new Refused("未核实主人向当事人作出的答复");
     if (answered) {
       retireAnsweredQuestion(core,turn,{sourceId,matterId:id,rev,obligationId:ob.id,answeredQuestion:answered});
+      note = "。T" + answered.todo + " 那道沟通问题已收起，不用再 save_todo 或 resolve";
     }
     if (op === "notify") {
       verifyNotice(core, id, rev, f, ob);
@@ -298,14 +309,14 @@ function apply(core: Core, turn: Turn, args: Args) {
     }
     advance(db, id, ob, op === "notify" ? "notified" : ob.progress === "pending" ? "responded" : ob.progress, request,
       op === "notify" ? args.reason : undefined);
-    if (op === "respond" && !answered) deferred = deferQuestion(core,turn,f,sourceId,id,rev,ob,check);
+    if (op === "respond" && !answered) note = deferQuestion(core,turn,f,sourceId,id,rev,ob,check) ?? stillAsking(db,key,rev,ob.id);
   } else if (op === "waive") {
     if (!ob) throw new Refused("没有明确的免回依据");
     if (!owner) verifyWaiver(core, id, rev, f, ob, snap.obligations, args.segmentId);
     cancelDrafts(core, id, "这次已明确不用回复", ob.id);
     advance(db, id, ob, "waived", request, args.reason);
   } else {
-    if (!owner && op !== "suggest") throw new Refused("只有主人能直接改变范围、暂停、恢复或结单");
+    if (!owner && OWNER_ONLY.includes(op)) throw new Refused("只有主人能直接改变范围、暂停、恢复或结单");
     if (op !== "resume") holdMatter(core,id,sourceId);
     if (op === "adopt" || op === "withdraw") {
       if (op === "adopt" && !args.goal?.trim()) throw new Refused("新范围需要明确目标");
@@ -343,5 +354,5 @@ function apply(core: Core, turn: Turn, args: Args) {
   progress(db,id,sourceId,earlier?prior!.next_ref:args.reason,now,earlier?undefined:check);
   if (op === "notify" || op === "waive" || op === "fulfilled") settle(db,id);
   db.run("update matters set next_at=null,next_ref=null where id=? and state in ('closed','cancelled')", key);
-  return { text: "已记录事项 " + snap.matterId + "（第 " + rev + " 版）" + (ob ? "，责任 " + ob.id : "") + (deferred ?? ""), oid: ob?.id };
+  return { text: "已记录事项 " + snap.matterId + "（第 " + rev + " 版）" + (ob ? "，责任 " + ob.id : "") + note, oid: ob?.id };
 }

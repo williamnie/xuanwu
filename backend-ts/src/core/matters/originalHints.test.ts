@@ -12,11 +12,11 @@ const START = "原件能不能直接用";
 /** 提示里这条原件归在哪一类。 */
 function kind(text: string, id: number) {
   const group = text.split(/[：；。]/).find(part => new RegExp(`(?:^|、)E${id}(?!\\d)`).test(part)) ?? "";
-  return /已登记/.test(group) ? "registered" : /可直接/.test(group) ? "auto" : /补充还是另一件/.test(group) ? "related" : /update_matter/.test(group) ? "explicit" : "none";
+  return /已登记/.test(group) ? "registered" : /可直接/.test(group) ? "auto" : /同批的另一件/.test(group) ? "batch" : /补充还是另一件/.test(group) ? "related" : /update_matter/.test(group) ? "explicit" : "none";
 }
 
 const cases: [string, string[], string[]][] = [
-  ["直接提的新请求", ["帮我核对合同"], ["auto"]], ["只问情况", ["请问合同定在哪天？"], ["auto"]], ["一封信两件事", ["帮我核对合同", "请检查图片"], ["auto", "auto"]],
+  ["直接提的新请求", ["帮我核对合同"], ["auto"]], ["只问情况", ["请问合同定在哪天？"], ["auto"]], ["一封信两件事", ["帮我核对合同", "请检查图片"], ["auto", "batch"]],
   ["看不出是不是请求", ["页面检查清单里问题比较多，有空先修一下"], ["explicit"]], ["知会", ["合同是上周那份"], ["explicit"]], ["叫停", ["先别发了"], ["explicit"]], ["请求夹着闲话", ["帮我核对合同", "谢谢"], ["auto", "explicit"]],
 ];
 for (const [name, texts, want] of cases)
@@ -65,7 +65,8 @@ test("不是主人的回合写明不能停、不能结单，写了的真会被�
   const x = await desk(), { ids: [a] } = await x.receive(["帮我核对合同"]);
   await x.track(a, "核对合同"); await x.save("核对合同", { sourceId: a });
   const row = x.db.get("select lower(hex(matter_id)) mid,id from matter_obligations")!;
-  for (const turn of [(await x.receive(["合同是上周那份"])).turn, (await x.receive(["我看过了"], { origin: "owner" })).turn]) {
+  for (const open of [() => x.receive(["合同是上周那份"]), () => x.receive(["我看过了"], { origin: "owner" })]) {
+    const { turn } = await open();
     const text = line(x.core, turn, "这一轮只有主人");
     expect(text.length).toBeLessThan(230);
     for (const word of ["stop", "resume", "resolve", "withdraw", "pause", "adopt", "guide_job"]) expect(text).toContain(word);
@@ -93,4 +94,11 @@ test("记了主人的回应，回执说清问题收没收，不用再去结单",
     b.dispose();
   }
   b = undefined as never;
+});
+
+test("同批的另一件照提示先单独登记，就能接着建待办", async () => {
+  const x = await desk(), { ids: [a, z] } = await x.receive(["帮我核对合同", "请检查图片"]);
+  expect(await x.save("核对合同", { sourceId: a })).not.toContain("没做");
+  expect(await x.track(z, "检查图片")).not.toContain("没做");
+  expect(await x.save("检查图片", { sourceId: z })).toContain("T2");
 });

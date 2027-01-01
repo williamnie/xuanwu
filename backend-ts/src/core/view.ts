@@ -1,4 +1,6 @@
 import { answeredQuestionHints } from "./matters/answeredQuestion.ts";
+import { originalHints } from "./matters/originals.ts";
+import { OWNER_ONLY } from "./matters/update.ts";
 import { mixedRiskContext } from "./perception/chat/mixedRisk.ts";
 import { mixedOriginals } from "./perception/chat/mixed.ts";
 import { commitmentContext } from "./perception/commitments/index.ts";
@@ -50,13 +52,20 @@ function handLine(core: Core, turn: Turn): string[] {
   return [`这一回合要发消息、动手的，交上去会怎样：${own.length ? `${turn.name}有长期授权 ${own.join("、")}，范围内的马上就做，没有卡可拦；别的` : ""}出卡，主人点了才做。交完用 tell_owner 说清楚是什么事，他才看得到按钮。有几条路可走的先别交，用 tell_owner 的 choose 让他挑`];
 }
 
+/** 不是主人的回合，哪些一定会被拦。照拦的那份清单写，免得先撞一次再改。 */
+function limitLine(turn: Turn): string[] {
+  if (turn.from === "owner" || turn.job || turn.hand) return [];
+  return [`这一轮只有主人能做的都会被拦：stop（自己这轮刚交的卡 A 可以收回）、resume，update_matter 的 ${OWNER_ONLY.join("、")}。A 是卡，J 才是活，guide_job 只认 J` +
+    (turn.from === "feed" ? "。改已有的 T 只能补进展：先用 respond 或 supplement 核实本轮原件，再填 known；等主人回答的 T 不能改" : "")];
+}
+
 /** 眼前情况：全部照记录写，只写事实，不写建议。 */
 export function viewText(core: Core, turn: Turn): string {
   const { store, clock, gate, alarms, journal } = core;
   const now = clock.now();
   const today = atHour(now, 0);
   const lines = ["【眼前情况】程序按记录生成，不是谁说的话", `现在：${stamp(now)}`, `这次是谁：${FROM[turn.from]}「${turn.name}」｜${turn.channel}`,
-    turn.from === "owner" ? "你最后写的话：直接发给主人" : "你最后写的话：不会发给任何人，主人看不到；只有 tell_owner 说的他才看得到", ...handLine(core, turn)];
+    turn.from === "owner" ? "你最后写的话：直接发给主人" : "你最后写的话：不会发给任何人，主人看不到；只有 tell_owner 说的他才看得到", ...handLine(core, turn), ...limitLine(turn)];
 
   // 后台核对只给本批通过权限检查的材料。全局工具、其它任务和历史回执可能很长，
   // 不能让它们挤掉本轮要核实的原件正文。
@@ -66,7 +75,7 @@ export function viewText(core: Core, turn: Turn): string {
   lines.push(...personLines(core, turn));
   if (turn.from === "other" || turn.from === "ai") {
     // 外部来信只带当前来信人与可信关联。不能从全局待办、备忘和操作流水回灌其他对话。
-    lines.push(...core.chain.context(turn), ...knowledgeLines(core, turn));
+    lines.push(...core.chain.context(turn), ...originalHints(core, turn), ...knowledgeLines(core, turn));
     return lines.join("\n");
   }
   const open = store.all("select * from todos where state='open' and (who='agent' or id=?) order by (id=?) desc, updated_at desc", turn.todo ?? 0, turn.todo ?? 0);
@@ -103,7 +112,7 @@ export function viewText(core: Core, turn: Turn): string {
   if (core.memory.gone().length) lines.push("主人撤回的旧记忆不要重新记录。");
   for (const { label, rows } of core.packages.flatMap(pack => pack.now?.() ?? [])) lines.push(...list(label, rows));
   lines.push(`主人在哪：${core.options.entrance.presence()}`);
-  lines.push(...core.chain.context(turn), ...knowledgeLines(core, turn));
+  lines.push(...core.chain.context(turn), ...originalHints(core, turn), ...knowledgeLines(core, turn));
   lines.push(...core.issueReports.context(turn), ...core.requester.context(turn));
   return lines.join("\n");
 }
