@@ -200,7 +200,8 @@ test("轮询前先翻到的新私聊和本人的回话，正式收到时仍要�
   messages("direct", question, answer);
   await until(() => seen.length === 2);
   expect(seen[1].body).toBe("现在方便吗");
-  expect(seen[1].text).toContain("主人看到后自己已经回了他");
+  expect(seen[1].text).toContain("本人发言");
+  expect(seen[1].text).not.toContain("已经回了");
   expect(seen[1].text).toContain("稍等");
 }, 8000);
 
@@ -271,7 +272,7 @@ test("翻到的后一句不能抢走前一句的去重编号，分批拉到本�
   await until(() => !!rig.core.store.get("select 1 from inbox where body like '%我回过了%'"));
   messages("direct", question, answer);
   await until(() => !!rig.core.store.get("select 1 from inbox where body='几点'"));
-  expect(rig.core.store.get("select note from inbox where body='几点'")!.note).toContain("已经回了");
+  expect(rig.core.store.get("select note from inbox where body='几点'")!.note).toContain("我回过了");
   messages("history", next);
   await rig.core.actions.get("feishu-user_read")!.run({ chat: "单聊1" }, "");
   messages("direct", question, answer, next);
