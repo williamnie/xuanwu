@@ -11,7 +11,7 @@ import { loadMatter, saveObligations } from "./integration.ts";
 import { linkMatter, matterKey, recordFacts } from "./store.ts";
 import type { ChatFact, Obligation } from "./contracts.ts";
 import { subjectVersion } from "../subjects.ts";
-import { missingPart, noteParts } from "./coverage.ts";
+import { faultParts, missingPart, noteParts } from "./coverage.ts";
 import { supplement } from "./supplement.ts";
 import { continueRelease } from "./releaseFollowup.ts";
 import { continueOwner } from "./ownerFollowup.ts";
@@ -166,6 +166,9 @@ function apply(core: Core, turn: Turn, args: Args) {
     return { text: supplement(core,turn,f,sourceId,args) };
   }
   if (op === "ignore") {
+    const faults=faultParts(core,f);
+    if (faults.length && (!args.segmentId || faults.some(p=>p.id===args.segmentId)))
+      throw new Refused("这条信直接向主人反馈了多处异常，不能因没有另行委托就略过。请按原件分句用 track 记录待核实的具体问题和复查时间，不要直接执行。");
     if (args.segmentId) {
       const {matterId,rev,segmentId}=args;
       if (!matterId || !rev || !missingPart(db,matterId,rev,sourceId,segmentId) || !f.segments?.some(s=>s.id===segmentId && s.text.trim()))

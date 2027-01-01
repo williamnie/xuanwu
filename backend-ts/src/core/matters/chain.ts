@@ -7,7 +7,7 @@ import { linkMatter, recordFacts } from "./store.ts";
 import { normalizeChat } from "../perception/chat/normalizeChat.ts";
 import { commitDecision, loadMatter, propose } from "./integration.ts";
 
-import { noteParts } from "./coverage.ts";
+import { noteParts, preserveFaults } from "./coverage.ts";
 import { evidence, readChat } from "./sources.ts";
 import { matchingQuote, readableRequest } from "./supplement.ts";
 import { visibleHistory } from "../knowledge/visibility.ts";
@@ -27,6 +27,7 @@ export class MatterChain {
     if (result.status !== "ok" || !result.facts.length) return false;
     return this.db.tx(() => {
       const [sourceId] = recordFacts(this.db, result.facts);
+      preserveFaults(this.core,sourceId,f);
       if (f.segments?.length && f.origin==="other") {
         const old=this.db.get(`select s.*,p.segments,p.reply_to,lower(hex(m.id)) mid,m.rev
           from source_events s join matter_events e on e.source_id=s.id join matters m on m.id=e.matter_id

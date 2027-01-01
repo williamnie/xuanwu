@@ -15,7 +15,6 @@ afterEach(() => b?.dispose());
 
 const first="制作中分享没有实时呈现";
 const second="制作完成后回放进度和状态不对";
-const body="1: "+first+"。2: "+second;
 
 test("序号可以标明验收点，不拆时间、版本和链接",()=>{
   expect(segments("1: "+first+" 2: "+second)?.map(s=>s.id)).toEqual(["1","2"]);
@@ -23,7 +22,7 @@ test("序号可以标明验收点，不拆时间、版本和链接",()=>{
   expect(segments("1:10 发布 2:30 复查 1.2 2.3 https://a.invalid/1:abc/2:def")).toBeUndefined();
 });
 
-async function setup(explicit=true) {
+async function setup(explicit=true, body="1: "+first+"。2: "+second) {
   const text=new Map([["ask",body]]);
   b=await bench();
   const {core,clock}=b,db=core.store;
@@ -67,7 +66,7 @@ for(const explicit of [true,false])test("同一原件第一项已经接单，仍
 });
 
 test("第一项核销后不代表整件办完，明确只为背景的另一段可单独略过",async()=>{
-  const {core,db,sourceId,mid,scan}=await setup();
+  const {core,db,sourceId,mid,scan}=await setup(true,"1: "+first+"。2: 以上截图只是页面参考。");
   db.run("update matter_obligations set progress='notified'");
   settle(db,mid);
   expect(db.get("select state from matters")!.state).toBe("open");
@@ -98,7 +97,7 @@ test("原任务已暂停、原件已失权和撤回均不再暴露",async()=>{
   expect(review).toBeDefined();
   text.delete("ask");
   expect(commitmentContext(core,review.t)).not.toContain(second);
-  text.set("ask",body);
+  text.set("ask","1: "+first+"。2: "+second);
   db.run("update source_events set unavailable='deleted'");
   expect(commitmentContext(core,review.t)).not.toContain(second);
 });
@@ -134,7 +133,7 @@ test("旧原件重放只补位置信息，不会篡改旧引用或被判冲突",
   const {db,core,fact,sourceId,scan}=await setup(false);
   db.run("delete from matter_links where entity_type in ('scope_note','scope_point')");
   db.run("delete from source_parts where source_id=?",sourceId);
-  expect(core.chain.receive({...fact,segments:segments(body)})).toBe(false);
+  expect(core.chain.receive({...fact,segments:segments(fact.text)})).toBe(false);
   expect(db.all("select id from source_events")).toHaveLength(1);
   expect(db.get("select conflict from knowledge_sources")!.conflict).toBe(0);
   expect(scan()?.summary).toContain(second);
