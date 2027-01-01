@@ -14,9 +14,14 @@ const split = (text: string) => text.split(/\n> 引用 /)[0].replace(/[@＠][^\s
   .map(part => part.replace(/[\s\p{Extended_Pictographic}\uFE0F]/gu, "").replace(/[哈呀啊哦啦喽咯吧]+$/u, "")).filter(Boolean);
 const act = "(?:看|弄|修|处理|安排|说|做|改)(?:一?下)?(?:这个|它)?";
 const ack = /^(?:好的?|行|可以|嗯+|收到|知道了|ok|不好意思|抱歉|辛苦了?)$/iu;
-const busy = /^我?(?:现在|目前|这会儿?|最近|手头|今天)?(?:正|还)?在?先?忙(?:着)?(?:(?:别的|其他|另一个|另外一个|手头)的?)?(?:项目|事情?|活|需求|任务|工作)?$/u;
+const thing = "(?:项目|事情?|活|需求|任务|工作|东西)";
+const elsewhere = "(?:别的|其他的?|另一个|另外一个|另外的|新的|手头的?|手上的?)";
+// 光说“我在做”可能就是在做这件事，要说明是别的事才算在忙。说别人在忙的不算。
+const busy = new RegExp(`^我?(?:现在|目前|这会儿?|最近|手头|今天)?(?:正|还)?在?先?忙(?:着)?(?:${elsewhere}?${thing}?)$|^我(?:现在|目前|这会儿?|最近)?(?:正|还)?在(?:跑|做|弄|搞|赶|写|改|处理)(?:着)?${elsewhere}${thing}$|^我?(?:手头|手上)(?:上)?(?:还|正)?有(?:别的|其他的?|另外的)${thing}(?:在忙|要忙)?$`, "u");
 const wait = /^(?:可能|估计|恐怕)?我?(?:得|要|需要)?再?(?:等一?等|等一?下|等等|稍等|缓一?缓)$/u;
-const later = new RegExp(`^(?:可能|估计|恐怕)?我?(?:得|要|需要)?(?:晚点|晚些|稍后|回头|改天|过几天|过两天|过阵子|有空|明天|后天|下周|等?我?(?:先)?忙完(?:手头的?(?:事|活|项目)?|这个项目|这阵)?)我?(?:再|就)?(?:来)?(?:${act})?$`, "u");
+// 主人说了具体哪天的，不在这里改成笼统的“晚点”，留给主脑照日子安排。
+const soften = "(?:可能|估计|恐怕)?我?(?:得|要|需要)?", some = "(?:晚点|晚些|稍后|回头|改天|过几天|过两天|过阵子|有空|等?我?(?:先)?忙完(?:手头的?(?:事|活|项目)?|这个项目|这阵)?)";
+const later = new RegExp(`^${soften}${some}我?(?:再|就)?(?:来)?(?:${act})?$`, "u");
 
 /** 每个短句都得是推后、在忙或应声。只说“等一下”的太含糊，要连着说在忙。夹着别的话就不算。 */
 function defers(text: string) {
@@ -25,13 +30,19 @@ function defers(text: string) {
   return parts.every(part => known.some(one => one.test(part))) && (parts.some(part => later.test(part)) || parts.some(part => wait.test(part)) && parts.some(part => busy.test(part)));
 }
 
-const soon = /^我?(?:现在|马上|立即|立刻|今天|尽快|这就|先)(?:就|开始|先)*(?:修|处理|做|看|查|排查|安排|改|弄)/u;
-const postpone = /^先?(?:等|晚点|晚些|稍后|改天|忙完|有空|明天|后天|下周|之后|过几天|不急|先忙|往后|排后)/u;
-/** 每个选项都只在说早做还是晚做。问范围、哪一个、给谁、要不要做的，不算时间问题。 */
+const now = new RegExp(`^我?(?:现在|马上|立即|立刻|尽快|这就)(?:就|开始|先)*(?:${act})$`, "u");
+const notNow = new RegExp(`^(?:先)?(?:${some}|不急|先忙(?:手头|别)的?)(?:我)?(?:再|就)?(?:来)?(?:${act})?$`, "u");
+const dated = /今[天晚早]|明[天早晚后]|后天|[上下本这]周|周[一二三四五六日天末]|星期|月底|年底|[\d一二三四五六七八九十]+\s*[点号日月天]|\d+[:：/-]\d+/u;
+/**
+ * 正好两个选项，一个是现在做，一个是晚点做，都不带对象和日子。问先做哪一处、哪一天、范围、给谁、要不要做的，都不算时间问题。
+ */
 function timingOnly(question: string, about: string, choices: string[]) {
-  const all = [question, about, ...choices].join("\n");
-  return !protectedAction.test(all) && !/哪(?!天)|范围|多少|谁|同意|不修|不做|不改|拒绝|不用|方案/u.test(all) && choices.length > 1 &&
-    choices.every(one => one.length <= 30 && (soon.test(one) || postpone.test(one))) && choices.some(one => postpone.test(one));
+  const all = [question, about, ...choices].join("\n"), plain = choices.map(one => one.replace(/[\s。.！!]/gu, ""));
+  if (protectedAction.test(all) || dated.test(all) || /哪(?!天)|范围|多少|谁|同意|不修|不做|不改|拒绝|不用|方案/u.test(all)) return false;
+  // 题目里有“还是”，两边也得正好是现在和晚点。
+  const sides = question.split(/还是|或者/u);
+  if (sides.length > 2 || sides.length === 2 && !(/现在|马上|立即|立刻|尽快/u.test(sides[0]) && /晚点|晚些|稍后|改天|过几天|有空|忙完|不急/u.test(sides[1]))) return false;
+  return plain.length === 2 && plain.filter(one => now.test(one)).length === 1 && plain.filter(one => notNow.test(one)).length === 1;
 }
 const agrees = (text: string) => !/[?？]/.test(text) && split(text).every(part => ack.test(part) || /^(?:没事|不急|不着急|你先忙|按你(?:的)?(?:计划|安排|时间)来)$/u.test(part));
 
