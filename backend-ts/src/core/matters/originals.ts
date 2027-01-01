@@ -32,34 +32,40 @@ export function soleOriginal(core: Core, turn: Turn) {
   return ids.size === 1 ? [...ids][0] : undefined;
 }
 
-/** 来信人的这条原件只是对一件还在办的事提了建议，没有单独的责任。返回是哪件事。 */
-function suggestedFor(core: Core, sourceId: number): string | undefined {
-  return core.store.get(`select lower(hex(m.id)) mid from matter_intents i join matters m on m.id=i.matter_id and m.rev=i.rev and m.state in ('open','paused')
-    join source_events s on s.id=i.source_id and s.origin='other' where i.source_id=? and i.operation='suggest'
-      and not exists(select 1 from matter_obligations o where o.request_id=s.id)`, sourceId)?.mid;
+/** 来信人的这条原件只是给一件还在办的事提了建议或补了资料，没有单独的责任。返回是哪件事、算什么。 */
+function attachedTo(core: Core, sourceId: number): { mid: string; suggests: boolean } | undefined {
+  const row = core.store.get(`select lower(hex(m.id)) mid,x.suggests from (
+      select matter_id,rev,1 suggests from matter_intents where source_id=? and operation='suggest'
+      union all select matter_id,from_rev,0 from matter_links where entity_type='supplement' and entity_id=? and to_rev is null) x
+    join matters m on m.id=x.matter_id and m.rev=x.rev and m.state in ('open','paused') join source_events s on s.id=? and s.origin='other'
+    where not exists(select 1 from matter_obligations o where o.request_id=s.id) order by x.suggests desc limit 1`, sourceId, String(sourceId), sourceId);
+  return row && { mid: String(row.mid), suggests: !!row.suggests };
 }
 
-/** 没填编号的提问会按整封信去找归属。信里既有变更建议又有别的事时找不准，必须填明，不按人、标题或先后猜。 */
-export function refuseMixedSuggestion(core: Core, turn: Turn) {
+/** 没填编号的提问和新待办会按整封信去找归属。信里既有建议或补充又有别的事时找不准，必须填明，不按人、标题或先后猜。 */
+export function refuseMixed(core: Core, turn: Turn) {
   if (turn.from !== "other") return;
-  const ids = [...new Set(originalsOf(core, turn).map(one => one.id))], idea = ids.find(id => suggestedFor(core, id));
-  if (idea === undefined) return;
-  const mid = suggestedFor(core, idea)!;
+  const ids = [...new Set(originalsOf(core, turn).map(one => one.id))], extra = ids.find(id => attachedTo(core, id));
+  if (extra === undefined) return;
+  const { mid, suggests } = attachedTo(core, extra)!;
   // 已略过的，和只归在同一件事里的，不会挂错。还没登记的说不准是什么，也要先分清。
   const apart = ids.filter(id => !core.store.get("select 1 from source_events where id=? and analysis='ignored'", id) &&
     core.store.all("select distinct lower(hex(matter_id)) mid from matter_events where source_id=?", id).map(row => row.mid).join() !== mid);
-  if (apart.length) throw new Refused(`这一轮有对已有事项的变更建议 E${idea}，还有 ${apart.slice(0, 4).map(id => "E" + id).join("、")}${apart.length > 4 ? " 等" : ""}，没填 sourceId 分不清问的是哪件。` +
-    `问别的事就填它自己的 sourceId；E${idea} 的建议先用 tell_owner（just_fyi，带 sourceId）告诉主人`);
+  if (apart.length) throw new Refused(`这一轮有已有事项的${suggests ? "变更建议" : "补充资料"} E${extra}，还有 ${apart.slice(0, 4).map(id => "E" + id).join("、")}${apart.length > 4 ? " 等" : ""}，没填 sourceId 分不清说的是哪件。` +
+    `别的事就填它自己的 sourceId；E${extra} 的事先用 tell_owner（just_fyi，带 sourceId）告诉主人`);
 }
 
 /**
- * 对方只是建议改范围，还没成为单独的责任，不能拿它绑定提问或新待办。这里只说清下一步，不替它登记。
+ * 建议和补充都没有单独的责任，不能拿来绑定提问或新待办。这里只说清下一步，不替它登记。
  * 这一轮还有别的原件时不能教它去掉编号，那样问题会挂到别的事上。
  */
-export function refuseSuggestion(core: Core, turn: Turn, sourceId: number) {
-  if (!suggestedFor(core, sourceId)) return;
-  throw new Refused(`E${sourceId} 是对已有事项的变更建议，主人还没同意，不能拿它绑定提问或另建待办。` + (soleOriginal(core, turn) === sourceId
-    ? "要主人决定，用 ask_owner，去掉 sourceId，写明原来是什么、对方想改成什么" : "先用 tell_owner（reply 填 just_fyi，带这个 sourceId）如实告诉主人原来是什么、对方想改成什么") + "。他定之前不改范围、不动手");
+export function refuseAttached(core: Core, turn: Turn, sourceId: number) {
+  const found = attachedTo(core, sourceId);
+  if (!found) return;
+  const { suggests } = found, alone = soleOriginal(core, turn) === sourceId;
+  throw new Refused(`E${sourceId} 是${suggests ? "对已有事项的变更建议，主人还没同意" : "已有事项的补充资料，不是单独的请求"}，不能拿它绑定提问或另建待办。` +
+    (alone ? "要主人决定，用 ask_owner，去掉 sourceId，写明" : "先用 tell_owner（reply 填 just_fyi，带这个 sourceId）如实告诉主人") +
+    (suggests ? "原来是什么、对方想改成什么。他定之前不改范围、不动手" : "是哪件事、对方补了什么。只记进展就用 save_todo，id 填原来的 T"));
 }
 
 export function listOriginals(core: Core, turn: Turn) {

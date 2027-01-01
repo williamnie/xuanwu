@@ -3,7 +3,7 @@ import { loadMatter } from "./matters/integration.ts";
 import { linkMatter, matterKey } from "./matters/store.ts";
 import { reusedTodo } from "./matters/ownerFollowup.ts";
 import { ownerSource, updateMatter } from "./matters/update.ts";
-import { refuseSuggestion, replyTarget } from "./matters/originals.ts";
+import { refuseAttached, replyTarget } from "./matters/originals.ts";
 import type { Core } from "./core.ts";
 import type { Mail } from "./inbox.ts";
 import type { Cause } from "./gateRows.ts";
@@ -100,7 +100,7 @@ export class Requester {
     if (sourceId === undefined) return turn;
     if (!Number.isSafeInteger(sourceId) || sourceId < 1 || turn.job || turn.hand || turn.void ||
       !["other","feed"].includes(turn.from)) throw new Refused("请核对这封来信的原件编号");
-    if (!todo) refuseSuggestion(this.core, turn, sourceId);
+    if (!todo) refuseAttached(this.core, turn, sourceId);
     const selected = this.core.chain.selection(turn, sourceId, todo);
     if (!selected) throw new Refused("原件和待办对不上，请先核实当前来信与已登记的事项");
     return { ...turn, todoSource: sourceId };
