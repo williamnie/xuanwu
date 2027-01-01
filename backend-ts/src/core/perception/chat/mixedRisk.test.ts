@@ -109,3 +109,75 @@ test("不把线索冒充新任务 "+mode,async()=>{
   x.finish();
   expect(x.queued()).toHaveLength(0);
 });
+
+async function invoke(c:ReturnType<typeof setup> extends Promise<infer T>?T:never,t:Turn,name:string,args:object) {
+  const {buildTools}=await import("../../tools.ts");
+  c.core.loop.current=t;
+  const tool=buildTools(c.core).find(x=>x.name===name)!;
+  const output=await tool.execute(crypto.randomUUID(),args as never,undefined,undefined,undefined as never);
+  return (output.content[0] as {text:string}).text;
+}
+
+test("混批内部复核走真实工具时只记等待后续通知，不得提前切回，参数错误不吞线索",async()=>{
+  const x=await setup();
+  const id=x.add("我用完会通知你切回去");
+  x.add("已经临时调好了","owner");
+  x.finish();const t=x.take();
+  const plan={operation:"track",sourceId:id,goal:"等对方通知后核实恢复",reason:"未收到新的指示",checkAt:"2027-03-10 10:00"};
+  expect(await invoke(x,t,"update_matter",plan)).toContain("没做");
+  expect(await invoke(x,t,"job_code",{task:"立即切回环境"})).toContain("没做");
+  expect(await invoke(x,t,"update_matter",{...plan,waitingForPeer:true})).toContain("已记录");
+  expect(x.db.get("select progress,responsible_key from matter_obligations")).toEqual({progress:"pending",responsible_key:"peer"});
+  x.finish(t);
+  expect(x.queued()).toHaveLength(1);
+  expect(x.db.all("select * from grants")).toHaveLength(0);
+  expect(x.db.all("select * from jobs")).toHaveLength(0);
+  expect(x.db.all("select * from todos")).toHaveLength(0);
+});
+
+for(const change of ["已撤回","停权","已取消","全停"] as const)
+test("后台核查中发生"+change+"，旧的原件不能继续写复查计划",async()=>{
+  const x=await setup();
+  const id=x.add("页面重试后仍然报错");
+  x.finish();const t=x.take();
+  if(change==="已撤回")x.db.run("update source_events set unavailable='deleted' where id=?",id);
+  if(change==="停权")x.words.clear();
+  if(change==="已取消")x.add("不用处理了");
+  if(change==="全停")await x.core.pressStop("all");
+  expect(await invoke(x,t,"update_matter",{operation:"track",sourceId:id,goal:"核对异常",reason:"继续核实",checkAt:"2027-03-10 10:00"})).toContain("没做");
+  expect(x.db.all("select * from matters")).toHaveLength(0);
+});
+
+test("同时读到同人同一会话两封停滞反馈，合并为一次内部核对。不能被别的故障恢复说明抵销",async()=>{
+  const x=await setup();
+  const a=x.add("同步从早上就一直卡住");
+  const z=x.add("同步失败，重试还是没动");
+  x.add("另一个页面已经恢复正常");
+  const id=x.core.inbox.put({who:"other",sender:"sample:peer",channel:x.turn.channel,name:x.turn.name,body:"同步重试还是没动"})!;
+  const m=x.db.get<Mail>("select * from inbox where id=?",id)!;
+  x.db.run("update source_inbox set inbox_id=? where source_id=?",id,z);
+  x.core.inbox.take([id]);x.core.inbox.read([id]);
+  x.turn.mails.push(m);
+  x.finish();
+  expect(x.queued()).toHaveLength(1);
+  expect(x.db.all("select source_id from source_inbox where inbox_id=? order by source_id",x.queued()[0].id)).toEqual([{source_id:a},{source_id:z}]);
+});
+
+test("直接处理和未来核查不是一件事，已有责明确等待对方就不重复排查",async()=>{
+  const x=await setup();
+  const id=x.add("测完后我会通知你恢复");
+  expect(await invoke(x,x.turn,"update_matter",{operation:"track",sourceId:id,goal:"等通知",reason:"等待对方",waitingForPeer:true,checkAt:"2027-03-10 10:00"})).toContain("已记录");
+  x.finish();expect(x.queued()).toEqual([]);
+});
+
+test("已经核查过且确认无风险时不再复核；沉默或新一轮错误不能生成重复任务",async()=>{
+  const x=await setup();
+  x.add("导出从昨天一直卡在最后一步");
+  x.finish();
+  expect(x.queued()).toHaveLength(1);
+  const t=x.take();
+  x.add("刚刚已经恢复正常");
+  expect(mixedRiskContext(x.core,t)).toContain("已处理");
+  x.finish(t);x.finish(x.turn);
+  expect(x.queued()).toHaveLength(1);
+});
