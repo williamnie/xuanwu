@@ -63,7 +63,16 @@ test("先只说去准备、后来才答应的，答应那句记回应时收起",
   expect(y.card()).toMatchObject({ next_kind: "wait_for" });
 });
 
-for (const text of ["收到", "行", "我找个耳机", "等我找个耳机再说", "行，等我找个耳机，顺便把权限给你", "行，等我找个耳机，先把线上发了", "不行，耳机坏了", "行，等我找个文件", "耳机在哪？"])
+for (const text of ["行，等我找个耳机哈", "好，我去戴下耳机呀", "好的，我拿个耳机哦～", "可以，我先连一下耳麦啦", "ok，我戴上耳机就来哈", "好，来吧呀", "现在语音吧哈"])
+  test("句末带语气词的答应也算：" + text, async () => {
+    const x = await scene(), before = x.rest();
+    if (text.includes("来吧")) await x.say("好，我先找个设备哈");
+    expect(await x.respond((await x.say(text)).id)).not.toContain("没做");
+    expect(x.card()).toMatchObject({ state: "open", next_kind: "wait_for" });
+    expect(x.rest()).toEqual(before);
+  });
+
+for (const text of ["行哈", "好呀", "行，等我找个耳机吗", "行，等我找个耳机吧？", "行，我找个设备哈", "不行哈，耳机坏了", "先不聊了哈", "行，等我找个耳机哈，先把线上发了", "收到", "行", "我找个耳机", "等我找个耳机再说", "行，等我找个耳机，顺便把权限给你", "行，等我找个耳机，先把线上发了", "不行，耳机坏了", "行，等我找个文件", "耳机在哪？"])
   test("含糊、拒绝、夹着别的事的话不收问卡：" + text, async () => {
     const x = await scene(), before = x.rest(), reply = await x.say(text);
     await x.respond(reply.id);
