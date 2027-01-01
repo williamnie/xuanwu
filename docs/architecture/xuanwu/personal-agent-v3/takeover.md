@@ -1,5 +1,7 @@
 # 玄武 V3 · Codex 接手与交付路线
 
+最新验证见[实际配置双模型从空库盲跑](model-replay-20270101.md)，包含 718 条消息、11 组合批复验和仍未闭环的执行路径。
+
 [架构总纲](../0106-personal-agent-v3.md) · [实施手册](implementation.md) · [验收手册](acceptance.md) · [实验复盘](board-experiment.md)
 
 **最新集成记录**　[两天实录重放、首次漏办注入和复验命令](v3-replay-20270101.md) · [上轮全阶段集成](v3-closeout.md)。下面保留此前各轮交接记录。
