@@ -211,3 +211,49 @@ test("同一封里同事等通知、本人说好了，首轮误略过后由真�
   expect(db.all("select responsible_key,progress from matter_obligations")).toEqual([{responsible_key:"p",progress:"pending"}]);
   expect(db.all("select id from grants union all select id from jobs union all select id from conversation")).toHaveLength(0);
 });
+
+for (const [reply,another,quoted,check] of [
+  ["已经修好乙的文案",true,false,true],
+  ["已经修复乙的文案",true,false,true],
+  ["已经修复乙的文案",false,false,true],
+  ["已经恢复正常",true,false,true],
+  ["不用再处理乙的文案",true,false,true],
+  ["已经恢复正常",true,true,false],
+  ["已经恢复正常",false,false,false],
+  ["已修复",false,false,false],
+  ["已修复",true,false,true],
+  ["已修复",true,true,false],
+] as const)test("只用可靠对象核实解决和撤销 "+JSON.stringify({reply,another,quoted}),async()=>{
+  const x=await setup();
+  const a=x.add("甲页面重试仍打不开");
+  if(another)x.add("乙文案也要改");
+  x.add(reply,"owner",quoted?{replyTo:{source:"sample",accountKey:"me",kind:"chat",nativeId:"1",revision:"1"}}:{});
+  x.db.run("update source_events set analysis='ignored' where id=?",a);
+  x.finish();
+  expect(x.queued()).toHaveLength(check?1:0);
+  if(check)expect(mixedRiskContext(x.core,x.take())).toContain("甲页面重试仍打不开");
+  expect(x.db.all("select * from jobs")).toEqual([]);
+  expect(x.db.all("select * from grants")).toEqual([]);
+});
+
+test("另一位当事人同样报错后声称已解决，或同一人只撤回别的请求，不能销掉原件核查",async()=>{
+  const x=await setup();
+  x.add("甲页面重试仍打不开");
+  x.add("乙页面重试仍打不开");
+  x.add("不用再处理了","owner",{replyTo:{source:"sample",accountKey:"me",kind:"chat",nativeId:"2",revision:"1"}});
+  x.finish();
+  const context=mixedRiskContext(x.core,x.take());
+  expect(context).toContain("甲页面重试仍打不开");
+  expect(context).not.toContain("乙页面重试仍打不开");
+});
+
+test("同批两项未解除的故障后，没引用的‘已解决’不销任一项",async()=>{
+  const x=await setup();
+  x.add("甲页面重试仍打不开");
+  x.add("乙页面重试仍打不开");
+  x.add("已解决","owner");
+  x.finish();
+  const context=mixedRiskContext(x.core,x.take());
+  expect(context).toContain("甲页面重试仍打不开");
+  expect(context).toContain("乙页面重试仍打不开");
+});
