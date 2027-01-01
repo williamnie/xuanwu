@@ -18,16 +18,23 @@ const thing = "(?:项目|事情?|活|需求|任务|工作|东西)";
 const elsewhere = "(?:别的|其他的?|另一个|另外一个|另外的|新的|手头的?|手上的?)";
 // 光说“我在做”可能就是在做这件事，要说明是别的事才算在忙。说别人在忙的不算。
 const busy = new RegExp(`^我?(?:现在|目前|这会儿?|最近|手头|今天)?(?:正|还)?在?先?忙(?:着)?(?:${elsewhere}?${thing}?)$|^我(?:现在|目前|这会儿?|最近)?(?:正|还)?在(?:跑|做|弄|搞|赶|写|改|处理)(?:着)?${elsewhere}${thing}$|^我?(?:手头|手上)(?:上)?(?:还|正)?有(?:别的|其他的?|另外的)${thing}(?:在忙|要忙)?$`, "u");
+// “我在跑……的”不认具体名字，只看短不短、有没有夹着交代，说的是不是这件事自己。
+const doing = /^我(?:现在|目前|这会儿?)?(?:正|还)?在(?:跑|做|弄|搞|赶|忙|写|改|处理)(?:着)?(.{1,8})的$/u;
+const loaded = /[这那本它她你您咱谁哪啥]|(?<!其)他|什么|同一|不|别(?!的|人)|没|先|再|让|叫|给|要|等|完|撤|停|换|取消|交给|按/u;
+function elsewhereBusy(part: string, topic: string) {
+  const what = doing.exec(part)?.[1];
+  return !!what && !loaded.test(what) && ![...what].some((_, i, all) => i > 0 && topic.includes(all[i - 1] + all[i]));
+}
 const wait = /^(?:可能|估计|恐怕)?我?(?:得|要|需要)?再?(?:等一?等|等一?下|等等|稍等|缓一?缓)$/u;
 // 主人说了具体哪天的，不在这里改成笼统的“晚点”，留给主脑照日子安排。
 const soften = "(?:可能|估计|恐怕)?我?(?:得|要|需要)?", some = "(?:晚点|晚些|稍后|回头|改天|过几天|过两天|过阵子|有空|等?我?(?:先)?忙完(?:手头的?(?:事|活|项目)?|这个项目|这阵)?)";
 const later = new RegExp(`^${soften}${some}我?(?:再|就)?(?:来)?(?:${act})?$`, "u");
 
 /** 每个短句都得是推后、在忙或应声。只说“等一下”的太含糊，要连着说在忙。夹着别的话就不算。 */
-function defers(text: string) {
+function defers(text: string, topic: string) {
   if (/[?？]/.test(text) || protectedAction.test(text)) return false;
-  const parts = split(text), known = [ack, busy, wait, later];
-  return parts.every(part => known.some(one => one.test(part))) && (parts.some(part => later.test(part)) || parts.some(part => wait.test(part)) && parts.some(part => busy.test(part)));
+  const parts = split(text), known = [ack, wait, later], occupied = (part: string) => busy.test(part) || elsewhereBusy(part, topic);
+  return parts.every(part => occupied(part) || known.some(one => one.test(part))) && (parts.some(part => later.test(part)) || parts.some(part => wait.test(part)) && parts.some(occupied));
 }
 
 const now = new RegExp(`^我?(?:现在|马上|立即|立刻|尽快|这就)(?:就|开始|先)*(?:${act})$`, "u");
@@ -54,7 +61,7 @@ type Ask = { id: number; title: string; want: string; next_text: string; questio
  */
 export function deferQuestion(core: Core, turn: Turn, f: ChatFact, sourceId: number, matterId: string, rev: number, ob: Obligation, check?: number): string | undefined {
   const db = core.store, mid = matterKey(matterId), now = core.clock.now();
-  if (turn.job || turn.hand || !["feed", "other"].includes(turn.from) || !f.replyTo || !defers(f.text)) return;
+  if (turn.job || turn.hand || !["feed", "other"].includes(turn.from) || !f.replyTo || !defers(f.text, "")) return;
   const same = (one: { source: string; accountKey: string; nativeId: string; revision: string }) => JSON.stringify([one.source, one.accountKey, one.nativeId, one.revision]);
   const row = db.get(`select s.* from source_events s join matter_events e on e.source_id=s.id and e.matter_id=? and e.status!='superseded'
     join matter_obligations o on o.matter_id=e.matter_id and o.request_id=s.id and o.id=? where s.kind='chat' and s.origin='other' and s.unavailable is null
@@ -75,7 +82,8 @@ export function deferQuestion(core: Core, turn: Turn, f: ChatFact, sourceId: num
         and x.entity_type='obligation_todo' and x.entity_id=l.entity_id and x.role=? and x.from_rev=l.from_rev and x.to_rev is null)) limit 2`, mid, rev, ob.id);
   const [ask] = asks;
   if (asks.length !== 1 || ask.want !== "主人挑好以后照着办完：" + ask.title || !visibleHistory(core, "todos", ask.id) || hasBoardQuestion(core, ask.id) ||
-    db.get("select 1 from jobs where todo=? union all select 1 from grants where todo=?", ask.id, ask.id) || !timingOnly(ask.next_text, ask.title, JSON.parse(ask.question_choices))) return;
+    db.get("select 1 from jobs where todo=? union all select 1 from grants where todo=?", ask.id, ask.id) || !timingOnly(ask.next_text, ask.title, JSON.parse(ask.question_choices)) ||
+    !defers(f.text, [asked.text, ask.next_text, ask.title, ob.deliverable].join("\n"))) return;
   try { if (!answerContext(core, ask as never)) return; } catch (error) { if (error instanceof Refused) return; throw error; }
   const at = Math.min(check ?? now + DAY, ...[ask.next_at, ask.report_by, ob.dueAt].filter((one): one is number => one != null));
   if (at <= now) return; // 期限已经到了，不能再悄悄往后放。
