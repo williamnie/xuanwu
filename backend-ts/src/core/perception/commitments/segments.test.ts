@@ -194,3 +194,45 @@ test("没有定向点名的群聊不自动建立核对事项",async()=>{
   updateMatter(core,turn,{sourceId,operation:"ignore",reason:"另一个人负责"});
   expect(db.all("select * from matters")).toHaveLength(0);
 });
+
+for(const line of [
+  "1: 今天没有安排会议 2: 明天没有安排培训",
+  "1、制作现在没有问题。2、回放已确认恢复正常，之前错乱也已修复",
+  "1: 这两图是报错前后的示例，已修复 2: 这是状态异常记录，已同意无需再查",
+]) test("普通编号信息或已经解决的举例可排除 "+line,async()=>{
+  const {db,core,turn,sourceId}=await unclaimed(line);
+  updateMatter(core,turn,{sourceId,operation:"ignore",reason:"只有背景"});
+  expect(db.all("select * from matters")).toHaveLength(0);
+});
+
+test("一个目标加致谢不触发额外分句巡视",async()=>{
+  const {scan}=await setup(true,"请把页面调整到左侧。谢谢！");
+  expect(scan()).toBeUndefined();
+});
+
+test("有明确故障时主脑首轮就能看见范围核对入口和两个分句，不用等背景补查",async()=>{
+  const {core,turn}=await unclaimed(two);
+  const lines=core.chain.context(turn).join("\n");
+  expect(lines).toContain("逐项核实");
+  expect(lines).toContain("segmentId");
+  expect(lines).toContain("1、2");
+});
+
+test("未重新编号的旧版引用重放也能补分句且保留引用",async()=>{
+  const {db,core,fact,sourceId,scan}=await setup(false);
+  const old=JSON.stringify({source:"chat-test",kind:"chat",accountKey:"me",nativeId:"parent",revision:"1"});
+  db.run("delete from matter_links where entity_type in ('scope_note','scope_point')");
+  db.run("update source_parts set segments=null,reply_to=? where source_id=?",old,sourceId);
+  core.chain.receive(fact);
+  expect(db.get("select reply_to from source_parts where source_id=?",sourceId)!.reply_to).toBe(old);
+  expect(scan()?.summary).toContain(second);
+});
+
+test("补充的复核计划不能覆盖先前更早的复查",async()=>{
+  const {db,core,sourceId,mid,scan}=await setup();
+  const soon=b.clock.now()+20*MINUTE;
+  db.run("update matters set next_at=?,next_ref='先核实第一项'",soon);
+  const t=scan()!.t;
+  updateMatter(core,t,{operation:"track",sourceId,matterId:mid,rev:1,segmentId:"2",goal:"修复回放",reason:"补记第二项",checkAt:"2027-03-10 10:00"});
+  expect(db.get("select next_at from matters")!.next_at).toBe(soon);
+});
