@@ -13,7 +13,7 @@ import { advance, hasDraft, progress, settle } from "./lifecycle.ts";
 import { sameEvidenceBase as sameRequest } from "../communication/replies/evidence.ts";
 import { belongs, matchesTarget } from "./binding.ts";
 import { answeredByLooking } from "./readOnlyResult.ts";
-import { acknowledgement, checkDraftScope, claimsResult, mayClarify } from "./draftScope.ts";
+import { acknowledgement, checkDraftScope, canClarify, claimsResult, clarifyHint, mayClarify } from "./draftScope.ts";
 import { stillOwed } from "./pendingWork.ts";
 import { confirmed, reference, sameTarget } from "./decisions/evidence.ts";
 import { MATTER_VERSION, type AnswerBinding, type Conversation, type Obligation, type Basis, type Address, type DeliveryFact, type Fact, type Judgment, type ReplyBinding } from "./contracts.ts";
@@ -207,8 +207,9 @@ export function prepareDraft(core: Core, item: Request, text: string): Plan {
     const delivery = facts.filter((f): f is DeliveryFact => f.kind === "delivery" && f.rev === rev &&
       ob.evidence.some(e => reference(e) === reference(f))).at(-1);
     // 直接回来信人、只问清是哪个版本，不用等交付。卡照出，发出去也还欠着。
-    const clarifies = !delivery && !item.job && !item.issue && !item.todo && mayClarify(text, ob, snapshot.obligations, ids.length);
-    if ((item.job || ob.target && !clarifies || ids.length > 1) && !delivery) throw new Refused("交付尚未核实，请先确认实际结果和版本");
+    const direct = !delivery && !item.job && !item.issue && !item.todo, clarifies = direct && mayClarify(text, ob, snapshot.obligations, ids.length);
+    if ((item.job || ob.target && !clarifies || ids.length > 1) && !delivery) throw new Refused("交付尚未核实，请先确认实际结果和版本" +
+      (direct && canClarify(ob, snapshot.obligations, ids.length) && !sourceRisk(db,id,ob,0) ? clarifyHint(text) : ""));
     const risk = sourceRisk(db,id,ob,delivery?.occurredAt ?? 0);
     if (risk) throw new Refused(risk);
     // 没有办成的凭据：可以问清楚、说进展，发出去也还欠着；说办好了就不出稿。

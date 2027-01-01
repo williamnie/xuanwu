@@ -9,9 +9,12 @@ export function acknowledgement(text: string) {
 
 const noun = "(?:项目|仓库|分支|版本|提交|commit|tag)";
 const courtesy = /^(?:你好|您好|hi|hello|收到|谢谢|辛苦了?|请问|(?:我)?想?(?:确认|问|请教)一?下|麻烦(?:你|您)?(?:确认|说|告诉我)一?下)$/iu;
+// 只由这几个词拼成的才认。没有“我”、没有别的动作，写不出承诺和结果。
+const please = "(?:(?:麻烦|请)?(?:你|您)?(?:确认|告诉我|说)(?:一?下)?|(?:我)?想?(?:确认|问)一?下)?";
+const lead = "(?:请问|那|你|您|这次|本次|具体|是|指|说|要|想|需要|发布?|部署|上线?|更新|用|新版|的)*";
 const asks = [
-  new RegExp(`^(?:请问|那|你|您|这次|具体|是|要|想|需要|发布?|部署|上线?|更新|用)*(?:哪一?个|哪些|什么)${noun}(?:的)?(?:新版|版本|分支|代码)?(?:呢|呀|啊)?$`, "iu"),
-  new RegExp(`^(?:请问|那|这次|具体|的)*${noun}(?:号|名称?)?是?(?:多少|什么|哪一?个)(?:呢|呀|啊)?$`, "iu"),
+  new RegExp(`^${please}${lead}(?:(?:哪一?个|哪些|什么)${noun}(?:的)?(?:新版|版本|分支|代码)?|哪一?版)(?:呢|呀|啊)?$`, "iu"),
+  new RegExp(`^${please}${lead}${noun}(?:号|名|名称)?是?(?:多少|什么|哪一?个)(?:呢|呀|啊)?$`, "iu"),
 ];
 // “是发 main”可能是在告诉对方，要有“是不是”“吗”或问号才算问。
 const guess = new RegExp(`^(?:请问|那|这次)*(是不是|是)(?:要|想)?(?:发布?|部署|上|用)?(?:最新的?)?[a-z0-9][\\w./-]*(?:的)?${noun}?(吗|么)?([？?])?$`, "iu");
@@ -30,10 +33,21 @@ export function onlyAsksWhich(text: string): boolean {
   });
 }
 
+/** 不看正文，这项责任现在能不能先问清版本。 */
+export function canClarify(ob: Obligation, all: readonly Obligation[], count: number): boolean {
+  return !!ob.target && count === 1 && all.length === 1 && all[0].id === ob.id && ["pending","responded"].includes(ob.progress)
+    && !ob.evidence.some(one => one.kind === "delivery");
+}
+
 /** 问清版本的稿子要满足的全部条件。拟稿、核对和发送前都用这一份，光标个用途不算数。 */
 export function mayClarify(text: string, ob: Obligation, all: readonly Obligation[], count: number): boolean {
-  return !!ob.target && count === 1 && all.length === 1 && all[0].id === ob.id && ["pending","responded"].includes(ob.progress)
-    && !ob.evidence.some(one => one.kind === "delivery") && onlyAsksWhich(text);
+  return canClarify(ob, all, count) && onlyAsksWhich(text);
+}
+
+/** 本来就在问，只是写得太杂，才说可以怎么改。陈述、承诺和说了结果的不提，免得教它换个说法再交。 */
+export function clarifyHint(text: string): string {
+  return /[？?]|(?:吗|么|呢)(?:$|[，,。；;！!\n])|哪个|哪一个|是不是/u.test(text) && !claimsResult(text)
+    ? "。要是想先问清对方，可以再交一次 draft_reply，reply_text 只写一个简单问题，问是哪个项目、分支或版本。不写环境、时间、结果和承诺，几件事不合在一起问。照样出卡等主人点" : "";
 }
 
 const result = /已(?:经)?(?:更新|部署|发布|上线|发到|上到|提交|交付|推送|合入|修复|验收|核实)|(?:部署|上线|发布|推送|交付|修|办|改)(?:好|完|了|成功)|完成|可用|生效|\b(?:deployed|released|done)\b/i;
