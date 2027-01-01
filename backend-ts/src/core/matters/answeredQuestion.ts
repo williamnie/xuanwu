@@ -68,23 +68,35 @@ function directReply(core:Core,req:ChatFact,reply:ChatFact,sourceId:number) {
   const between=db.all(readSql+`s.source=? and s.account_key=? and s.chat_key=? and s.occurred_at>?
     and s.occurred_at<? order by s.occurred_at limit 9`,req.source,req.accountKey,req.chatKey,req.occurredAt,reply.occurredAt);
   if(between.length>8)return false;
-  let prepared=false;
+  let prepared=false, symptom=false;
   for(const row of between) {
     const f=read(core,row);
-    if(!f || protectedAction.test(f.text) || /[?？]/.test(f.text))return false;
+    if(!f || protectedAction.test(f.text) || /[?？]/.test(simple(f.text)))return false;
     if(f.origin==="other" && f.actorKey===req.actorKey && f.direction==="incoming" && f.recipientKey===req.accountKey){
       // 这里只判定对方是否单纯补述现象。原件本身仍留给故障复查，既不挂到沟通决定上也不改分析状态。
       const line=simple(f.text);
-      if(mixedRisk(line)!=="fault" || /请|帮|麻烦|需要|要求|希望|取消|另[外一]|顺便|别|不要|不用|改成|暂停|处理下|先修|再发|等一下/u.test(line))return false;
+      if (/请|帮|麻烦|需要|要求|希望|取消|另[外一]|顺便|别|不要|不用|改成|暂停|处理下|先修|再发|等一下/u.test(line))return false;
+      // 只认引用的是更早、同一对端的本人私聊问句。简短答复不提供本题的选择证据。
+      const quote=f.replyTo;
+      if(quote?.kind==="chat" && quote.source===req.source && quote.accountKey===req.accountKey &&
+        /^(?:并没有|没有|是的?|不是|有的?|对|不对|没有了)$/u.test(narrow(line))) {
+        const previous=read(core,db.get(readSql+`s.source=? and s.account_key=? and s.chat_key=? and s.native_id=?
+          and s.revision=? and s.occurred_at<?`,req.source,req.accountKey,req.chatKey,quote.nativeId,quote.revision,req.occurredAt));
+        if(previous?.origin==="owner" && previous.direction==="outgoing" && previous.actorKey===reply.actorKey &&
+          previous.recipientKey===req.actorKey && !protectedAction.test(previous.text) && /[?？]|[么吗呢]$/.test(simple(previous.text)))continue;
+      }
+      const continuing=symptom && /^(?:但|不过)?(?:现在|今天|刚才)?(?:再看|过来|试了)?(?:还是|依然|仍是?|仍然是?|还是和之前)(?:同一(?:个|样)|一样|原来|之前)(?:的)?(?:状态|情况|结果|样子)?[。！!]*$/u.test(narrow(line));
+      if(!continuing && mixedRisk(line)!=="fault")return false;
+      symptom=true;
       continue;
     }
     if(f.origin!=="owner" || f.direction!=="outgoing" || f.actorKey!==reply.actorKey ||
       f.recipientKey!==req.actorKey)return false;
-    if (!/^(?:我|让我|我这边)?(?:先)?(?:准备|找|调试|连|接|收拾)(?:一下|下|好|个)[\p{Script=Han}]{0,6}$/u.test(narrow(f.text)))return false;
+    if (!/^(?:行|好的?)?(?:等我|我|让我|我这边)?(?:先)?(?:准备|找|调试|连|接|收拾)(?:一下|下|好|个)[\p{Script=Han}]{0,6}$/u.test(narrow(f.text)))return false;
     prepared=true;
   }
   const text=narrow(reply.text);
-  return written.test(text) || now.test(text) || !!(q || prepared) && /^(?:可以了?|好的?|行)(?:现在|那就)?(?:来吧|开始吧|来|开始)$/u.test(text);
+  return written.test(text) || now.test(text) || !!(q || prepared) && /^(?:可以了?|好的?|行|ok{1,3})(?:现在|那就)?(?:来吧|开始吧|来|开始)$/iu.test(text);
 }
 
 function answers(core:Core,turn:Turn) {
