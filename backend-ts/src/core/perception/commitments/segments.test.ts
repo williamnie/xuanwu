@@ -102,3 +102,40 @@ test("原任务已暂停、原件已失权和撤回均不再暴露",async()=>{
   db.run("update source_events set unavailable='deleted'");
   expect(commitmentContext(core,review.t)).not.toContain(second);
 });
+
+test("同一原件两项共用环境，验收 J1 只跟 T1，指定另一责任也不得串用",async()=>{
+  const {core,db,sourceId,mid,scan}=await setup();
+  const {linkMatter}=await import("../../matters/store.ts");
+  const {acceptDelivery}=await import("../../matters/delivery.ts");
+  const review=scan()!;
+  updateMatter(core,review.t,{operation:"track",sourceId,matterId:mid,rev:1,segmentId:"2",goal:"回放",reason:"补录"});
+  const origin=db.get<Mail>("select * from inbox where who='other'")!;
+  const rows=db.all("select id from matter_obligations order by rowid");
+  const tid=b.todo(false,"改实时画面");
+  const now=core.clock.now();
+  const job=db.insert("jobs",{kind:"research",task:"核实实时画面",todo:tid,state:"done",result:"核实完成",by_owner:0,started_at:now,ended_at:now});
+  for (const [type,entityId,role] of [["inbox",origin.id,"owner"],["todo",tid,"owner"],["job",job,"owner"],["obligation_todo",tid,rows[0].id]] as const)
+    linkMatter(db,mid,{type,entityId:String(entityId),role,fromRev:1});
+  expect(acceptDelivery(core,{origin,job,todo:tid,obligationId:rows[1].id})).toBeUndefined();
+  expect(acceptDelivery(core,{origin,job,todo:tid})).toBe(rows[0].id);
+  expect(db.all("select progress from matter_obligations order by rowid")).toEqual([{progress:"delivered"},{progress:"pending"}]);
+});
+
+test("已有任务的复核不能用另一个文案给同一分句重复登记，不能批准原任务自动扩项",async()=>{
+  const {db,core,sourceId,mid,scan}=await setup();
+  const review=scan()!;
+  expect(()=>updateMatter(core,review.t,{operation:"track",sourceId,matterId:mid,rev:1,segmentId:"1",goal:"另一种实时画面措辞",reason:"重试"})).toThrow();
+  expect(()=>updateMatter(core,review.t,{operation:"track",sourceId,matterId:mid,rev:1,goal:"无明确分句",reason:"重试"})).toThrow();
+  expect(()=>updateMatter(core,review.t,{operation:"track",sourceId,matterId:mid,rev:1,segmentId:"2",goal:"修复实时画面",reason:"跨分句借用"})).toThrow();
+  expect(db.all("select id from matter_obligations")).toHaveLength(1);
+});
+
+test("旧原件重放只补位置信息，不会篡改旧引用或被判冲突",async()=>{
+  const {db,core,fact,sourceId,scan}=await setup(false);
+  db.run("delete from matter_links where entity_type in ('scope_note','scope_point')");
+  db.run("delete from source_parts where source_id=?",sourceId);
+  expect(core.chain.receive({...fact,segments:segments(body)})).toBe(false);
+  expect(db.all("select id from source_events")).toHaveLength(1);
+  expect(db.get("select conflict from knowledge_sources")!.conflict).toBe(0);
+  expect(scan()?.summary).toContain(second);
+});
