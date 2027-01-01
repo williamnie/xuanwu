@@ -76,6 +76,18 @@ function evidence(core:Core,mail:Mail):Risk[] {
   return result;
 }
 
+// 没有快捷回复引用时，只有单聊中紧接唯一一条原件的独立状态答复可以阻止额外核查。
+// “已经修好乙的文案”带着另一个指代，不能用“已经修好”前缀把甲也消掉。
+const standalone = /^(?:[嗯哦啊好啦，,。\s]*)(?:(?:刚刚?|现在|目前|这个|这边|问题|已经|已|都|终于|我|这次)){0,5}(?:恢复正常|恢复了原环境|恢复原配置|正常|解决|修好|修复|没问题|切回(?:原环境|生产|正式)?|改回(?:原环境|原配置)?|(?:不用|不必|无需|不需要|先别|先不要|不要再)(?:再|继续)?(?:查|修|处理|跟进|做|改|切回|管)|撤销|取消|先暂停)(?:了|啦|哈|哟|啊|哦)?[。！!,，\s]*$/u;
+
+function alone(core:Core,r:Record<string,any>,later:number) {
+  if(core.packages.find(p=>p.id===r.source)?.matterAudience?.(r.source,r.account_key,r.native_id)!=="direct")return false;
+  return !core.store.get(`select 1 from source_inbox a join inbox i on i.id=a.inbox_id and i.who='other'
+    join source_inbox b on b.inbox_id=i.id join source_events s on b.source_id=s.id
+    where a.source_id=? and s.id<>? and s.id<>? and s.kind='chat' and s.origin='other'
+      and s.unavailable is null and s.occurred_at<=? limit 1`,r.id,r.id,later,r.occurred_at);
+}
+
 function cleared(core:Core,r:Record<string,any>,type:"fault"|"condition") {
   const db=core.store;
   if(db.get(`select 1 from first_request_checks where source_id=? and stage='retry'`,r.id))return true;
@@ -85,12 +97,13 @@ function cleared(core:Core,r:Record<string,any>,type:"fault"|"condition") {
     and (s.occurred_at>? or (s.occurred_at=? and s.id>?))
     and ((s.origin='other' and s.actor_key=?) or (s.origin='owner' and s.recipient_key=?))
     order by s.occurred_at,s.id limit 20`,r.source,r.account_key,r.chat_key,r.occurred_at,r.occurred_at,r.id,r.actor_key,r.actor_key);
-  for(const row of later) {
-    const f=readChat(core,row),x=plain(f.text);
-    if(f.replyTo && (f.replyTo.nativeId!==r.native_id || f.replyTo.revision!==r.revision))continue;
+  for(const [index,row] of later.entries()) {
+    const f=readChat(core,row),x=plain(f.text),ref=f.replyTo;
     if(f.unavailable || mixedRisk(x) || /另(?:一|外)|别的|其他|其它/u.test(x))continue;
-    // 没明确引用时，只认直接说明状态的后话。给另一件事的答复不能消掉线索。
-    if(!f.replyTo && !/^(?:[啊嗯哦好啦了，,。\s]*)(?:这(?:个|边)|问题|刚才|刚刚|刚|现在|目前|已|不用|不必|无需|先别|取消|撤销|停止)/u.test(x))continue;
+    if(ref) {
+      if(ref.kind!=="chat" || ref.source!==r.source || ref.accountKey!==r.account_key ||
+          ref.nativeId!==r.native_id || ref.revision!==r.revision)continue;
+    } else if(index!==0 || f.occurredAt<=r.occurred_at || !standalone.test(x) || !alone(core,r,row.id)) continue;
     if(cancellation.test(x))return true;
     if(type==="fault" ? resolved.test(x) : /(?:已|已经|刚刚)(?:经)?(?:切|调|改|换)回|(?:已经)?恢复(?:了)?(?:原配置|原环境)/u.test(x))return true;
   }
