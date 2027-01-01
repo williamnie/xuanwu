@@ -90,7 +90,7 @@ const draft = { text: "张三的部署已完成，等你确认回话。", reply:
 
 async function review(another: boolean) {
   c = await chatBench();
-  c.group({ id: "ask", text: "@我 帮我上 DEV" }, true);
+  c.group({ id: "ask", text: "@我 帮我查一下 DEV 上了没有" }, true);
   const [origin] = await c.letters(1);
   take(origin);
   expect(await use("save_todo", { title: "核实部署", want: "核实官网是否已上 DEV", next: "check_at",
@@ -102,7 +102,7 @@ async function review(another: boolean) {
   }
   await c.b.pass(301);
   const turn = take(c.mails().find(one => one.who === "self" && one.key?.startsWith("check/"))!);
-  expect(viewText(c.core, turn)).toContain("帮我上 DEV");
+  expect(viewText(c.core, turn)).toContain("帮我查一下 DEV 上了没有");
   expect(await use("save_todo", { id: "T1", state: "done", known: "已核实 DEV 版本" })).not.toContain("没做");
   return { turn, origin };
 }

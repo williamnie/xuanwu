@@ -1,13 +1,14 @@
 import { afterEach, expect, test } from "bun:test";
 import type { Bench } from "../exam/bench.ts";
 import { chatDesk } from "../exam/chatDesk.ts";
+import { prepareDraft } from "./delivery.ts";
 
 let b: Bench;
 afterEach(() => b?.dispose());
 /** 从原话登记、建单到拟稿。send 是主人点头以后，假渠道真的回了执。 */
 async function asked(text: string, goal: string, more: { job?: boolean; todo?: boolean } = {}) {
   const x = await chatDesk(); b = x.b;
-  const { core, db } = x, { ids: [e] } = await x.receive([text]);
+  const { core, db } = x, { ids: [e], turn } = await x.receive([text]);
   await x.track(e, goal);
   if (more.todo !== false) expect(await x.save(goal, { sourceId: e })).toContain("T1");
   if (more.job) {
@@ -17,7 +18,7 @@ async function asked(text: string, goal: string, more: { job?: boolean; todo?: b
   const draft = (reply_text: string, extra = {}) => x.use("draft_reply", { text: "拟好了", reply_text, ...extra });
   const send = async () => { b.end(); expect(core.gate.approve(1)).toBe(true); await b.pass(6); core.tick(); };
   const now = () => ({ progress: db.get("select progress from matter_obligations")!.progress, matter: db.get("select state from matters")!.state });
-  return { ...x, e, draft, send, now };
+  return { ...x, e, turn, draft, send, now };
 }
 const deploy = "帮我把新版部署到测试环境。";
 
@@ -75,4 +76,34 @@ test("主人自己说办完了，可以告诉对方，发出去就了结；主�
     b.dispose();
   }
   b = undefined as never;
+});
+
+test("主人点过头、真做完的是另一个项目、另一个版本，不能拿来说这件事办好了", async () => {
+  const x = await asked("帮我把甲站 v1 部署到测试环境。", "部署甲站 v1");
+  expect(await x.use("deploy_production", { project: "乙站", version: "v3", todo: "T1" })).toContain("A1");
+  const origin = x.turn.mails[0];
+  await x.send();
+  expect(x.core.gate.row(1).state).toBe("done");
+  for (const item of [{ origin, todo: 1 }, { origin }]) {
+    expect(() => prepareDraft(x.core, item, "甲站已部署成功。")).toThrow("还没有核实过的结果");
+  }
+  expect(x.all("select * from matter_outbox")).toEqual([]);
+  expect(x.now()).toEqual({ progress: "pending", matter: "open" });
+});
+
+test("主人结的是其中一项，不能连同一件事里的另一项也算办好；范围改过以后旧结论也不算", async () => {
+  const x = await chatDesk(); b = x.b;
+  const { ids: [e], turn } = await x.receive(["帮我部署甲页到测试环境。帮我修复乙页"]), origin = turn.mails[0];
+  await x.track(e, "部署甲页"); await x.save("部署甲页", { sourceId: e });
+  const id = "matter:v1:" + x.db.get("select lower(hex(id)) id from matters")!.id;
+  await x.track(e, "修复乙页", { matterId: id });
+  const [first, second] = x.all("select id from matter_obligations order by rowid").map(row => String(row.id));
+  await b.turn("owner", "T1 我自己办好了");
+  await x.use("save_todo", { id: "T1", state: "done" });
+  expect(() => prepareDraft(x.core, { origin, obligationId: second }, "乙页修好了。")).toThrow("还没有核实过的结果");
+  expect(x.all("select * from matter_outbox")).toEqual([]);
+  x.db.run("update matters set rev=rev+1");
+  expect(() => prepareDraft(x.core, { origin, obligationId: first }, "甲页部署好了。")).toThrow();
+  x.db.run("update matters set rev=rev-1");
+  expect(prepareDraft(x.core, { origin, obligationId: first }, "甲页部署好了。").bindings).toMatchObject([{ obligationId: first, purpose: "answer" }]);
 });
