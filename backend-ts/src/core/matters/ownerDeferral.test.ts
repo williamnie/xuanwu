@@ -50,14 +50,14 @@ test("主人引用原话说要晚点，时间问题收起来，到点再看；�
   expect(x.all("select who,todo from inbox where key like 'check/1/%'")).toEqual([{ who: "self", todo: 1 }]);
 });
 
-for (const text of ["晚点再看吧", "好的，忙完再弄哈", "我在忙别的，稍后处理", "不好意思，改天再安排"])
+for (const text of ["晚点再看吧", "好的，忙完再弄哈", "我在忙别的，稍后处理", "不好意思，改天再安排", "得等一等哈，我在跑别的项目😂", "得等一等哈，我在做新的需求😂", "等一下，我手头还有其他活", "稍等哈，我正在赶另一个需求"])
   test("别的说法也算推后：" + text, async () => {
     const x = await scene();
     await x.respond(await x.say(text));
     expect(x.card()).toMatchObject({ state: "open", next_kind: "wait_for" });
   });
 
-for (const text of ["收到", "等一下", "我在忙另一个项目", "得等一等，先修登录那个", "不用修了", "先别修", "晚点再看，先给他权限", "晚点，是哪个页面？", "等上线了再看", "现在就修", "晚点让乙来修"])
+for (const text of ["收到", "等一下", "我在忙另一个项目", "得等一等，先修登录那个", "不用修了", "先别修", "晚点再看，先给他权限", "晚点，是哪个页面？", "等上线了再看", "现在就修", "晚点让乙来修", "得等一等，我在做", "得等一等，我在做这个需求", "得等一等，他在跑别的项目", "我在跑别的项目", "得等一等，我在跑别的项目，你先改首页", "得等一等，我在给他开权限", "明天再看", "下周再弄", "得等一等，我在做新的需求，要不先撤了"])
   test("不够清楚、夹着别的决定的话，问题留着：" + text, async () => {
     const x = await scene();
     await x.respond(await x.say(text));
@@ -65,7 +65,9 @@ for (const text of ["收到", "等一下", "我在忙另一个项目", "得等�
   });
 
 const asks: [string, Ask][] = [["范围", { text: "这次修哪些页面？", choices: ["现在先修首页", "晚点再定"] }], ["哪个项目", { text: "他说的是哪个项目？", choices: ["先修甲站", "晚点再说"] }], ["付款", { text: "什么时候付款？", choices: ["现在先处理付款", "晚点再付款"] }],
-  ["权限", { text: "什么时候给权限？", choices: ["马上处理权限", "晚点再说"] }], ["上线", { text: "什么时候上线？", choices: ["现在安排上线", "晚点再上线"] }], ["要不要做", { choices: ["现在先修", "不修了", "晚点再安排"] }], ["别的决定", { choices: ["用旧方案", "晚点再安排"] }]];
+  ["权限", { text: "什么时候给权限？", choices: ["马上处理权限", "晚点再说"] }], ["上线", { text: "什么时候上线？", choices: ["现在安排上线", "晚点再上线"] }], ["要不要做", { choices: ["现在先修", "不修了", "晚点再安排"] }], ["别的决定", { choices: ["用旧方案", "晚点再安排"] }],
+  ["先做哪一处", { text: "先处理首页还是详情页？", choices: ["现在修首页", "晚点修详情页"] }], ["先做哪一处，选项没写全", { text: "先处理首页还是详情页？" }], ["两处先后", { text: "先修首页还是先修详情页？" }], ["选项里带着对象", { choices: ["现在先修首页", "晚点再安排"] }],
+  ["哪一天", { text: "明天还是下周？", choices: ["明天处理", "下周处理"] }], ["问题里有日子", { text: "他想周五前修好，什么时候安排？" }], ["选项里有日子", { choices: ["现在先修", "明天再安排"] }], ["都是晚点", { choices: ["晚点再安排", "过几天再说"] }], ["都是现在", { choices: ["现在先修", "马上处理"] }], ["三个选项", { choices: ["现在先修", "晚点再安排", "有空再说"] }]];
 for (const [name, ask] of asks)
   test("不是纯粹问时间的，不因为主人说晚点就收：" + name, async () => {
     const x = await scene(ask);
@@ -126,10 +128,22 @@ test("对方引用主人的话，只有核实过的推后才接得上；带新�
   expect(await z.supplement(await z.back("好的，按你计划来", plain))).toContain("没做");
 });
 
-test("记回应以前对方已经应了一声，照样收起；选项是先后顺序的也算时间问题", async () => {
-  const x = await scene({ text: "先修清单，还是先忙手头的？", choices: ["先修清单", "先忙手头的项目"] }), own = await x.say(later), turn = x.core.loop.current!;
+test("记回应以前对方已经应了一声，照样收起；说“先忙完手头的”也算晚点", async () => {
+  const x = await scene({ text: "现在先修，还是忙完手头的再说？", choices: ["现在就处理", "先忙完手头的再说"] }), own = await x.say(later), turn = x.core.loop.current!;
   await x.back("好的，按你计划来", own);
   x.core.loop.current = turn;
   await x.respond(own);
   expect(x.card()).toMatchObject({ state: "open", next_kind: "wait_for" });
+});
+
+test("同一件事里别的待办、等点的卡和在跑的活，一个都不动", async () => {
+  const x = await scene(), now = b.clock.now(), mid = x.db.get("select id from matters")!.id;
+  const other = x.db.insert("todos", { title: "修清单", want: "清单没问题", by_owner: 0, by_name: "甲", next_kind: "wait_for", next_text: "等改完", state: "open", created_at: now, updated_at: now });
+  x.db.run("insert into matter_links(matter_id,entity_type,entity_id,role,from_rev,entity_key) values(?,'todo',?,'owner',1,?)", mid, String(other), Buffer.from("other"));
+  x.db.insert("grants", { kind: "once", action: "job_code", print: "x", state: "card", todo: other, created_at: now, updated_at: now });
+  x.db.insert("jobs", { kind: "code", task: "改清单", todo: other, state: "running", by_owner: 0, started_at: now });
+  const before = { work: x.work(), todo: x.db.get("select * from todos where id=?", other) };
+  await x.respond(await x.say(later));
+  expect(x.card()).toMatchObject({ state: "open", next_kind: "wait_for" });
+  expect({ work: x.work(), todo: x.db.get("select * from todos where id=?", other) }).toEqual(before);
 });
