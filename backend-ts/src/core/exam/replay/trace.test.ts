@@ -17,12 +17,12 @@ const scene = async () => {
   const helper = await fauxBrain([wake(1), wake(2)], "helper-dry");
   const main = await fauxBrain([
     use("save_todo", { id: "T9", known: "蓝鲸样片已经核对" }),
-    use("save_todo", { title: 7, 蓝鲸样片: { a: 1 } }),
+    use("save_todo", { title: 7, next: "蓝鲸样片", 蓝鲸样片: { a: 1 } }),
     use("no_such_tool", { query: "蓝鲸样片" }),
     use("update_matter", { sourceId: 1, operation: "track", reason: "王小明交代", goal: "核对蓝鲸样片" }),
     use("save_todo", { sourceId: 1, title: "核对蓝鲸样片", want: "样片正确", next: "do_now", next_step: "检查", known: "token=sk-abcdefghijklmnopqrstuvwx" }),
     use("look_history", { query: "蓝鲸样片" }),
-    say(""), use("save_todo", { id: "T8", known: "蓝鲸样片已经核对" }), say("")], "main-dry");
+    say(""), use("save_todo", { id: "T8", known: "蓝鲸样片已经核对" }), say(""), say(""), say(""), say("")], "main-dry");
   return { events: [event(1, "帮我核实蓝鲸样片的颜色"), event(2, "还有星河海报也帮我核对一下")], models: { main: main.brain, helper: helper.brain } };
 };
 
@@ -38,11 +38,14 @@ test("每次调用都有回合、来信、原件位置和真实结果，参数�
   expect(new Set(calls.map(c => c.call)).size).toBe(calls.length);
   const [missing, invalid] = calls.filter(c => c.tool === "save_todo");
   expect(missing).toMatchObject({ turn: 1, n: expect.any(Number), mails: [1], sources: [{ e: 1, i: 1 }], status: "failed", args: { id: "T9" }, links: { todos: [9] } });
-  expect(missing.text).toContain("T9");
+  expect(missing.text).toBe("没做：这件待办与当前来信没有核实过的关系");
+  expect(missing.reason).toBe("source");
   expect(invalid).toMatchObject({ status: "failed", reason: "bad_arguments", retryOf: missing.call, args: { title: 7 } });
   expect(invalid.text).toContain("Validation failed for tool");
   expect(invalid.text).not.toContain("Received arguments");
-  expect(calls.find(c => c.tool === "no_such_tool")).toMatchObject({ status: "failed", reason: "unavailable" });
+  expect(invalid.text).toContain("next");
+  expect(calls.find(c => c.tool === "no_such_tool")).toMatchObject({ status: "failed", reason: "unavailable", text: "Tool no_such_tool not found" });
+  expect(calls.find(c => c.tool === "update_matter")!.text).toMatch(/matter:v1:[0-9a-f]{20,}/);
   expect(calls.find(c => c.tool === "update_matter")).toMatchObject({ status: "success", args: { sourceId: 1, operation: "track" }, links: { originals: [{ e: 1, i: 1 }] } });
   const made = calls.filter(c => c.tool === "save_todo")[2];
   expect(made).toMatchObject({ status: "success", args: { next: "do_now" }, links: { todos: [1] } });

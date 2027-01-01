@@ -9,6 +9,7 @@ import {modelSorter} from "../../packages/sorter.ts";
 import {scanCommitments,nextCommitmentAt} from "../../perception/commitments/index.ts";
 import {sealedChat} from "./sealed.ts";
 import {attention,failures} from "./outcomes.ts";
+import {tracer,watchSort,type TraceEvent} from "./trace.ts";
 
 type Models = {main:Brain; helper:Brain};
 export interface Progress {
@@ -19,6 +20,8 @@ export interface FreshOptions {
   review?:boolean;
   // 只对外提供计数。调用方不得读取工作目录或给回合回填决策。
   progress?:(p:Progress)=>void;
+  /** 本机排错用，逐条给出遮盖过的工具调用和报错。必须是同步的，返回值不用，坏了也不影响回放。 */
+  trace?:(event:TraceEvent)=>void;
 }
 
 /** 从空库开始，唯一输入是按时间排序的已脱敏原件。本入口没有答案、目标或重试剧本参数。 */
@@ -37,6 +40,8 @@ export async function freshRun(events:readonly SourceEventLine[], models:Models,
   const clock=new FakeClock(Date.parse(events[0].occurred_at));
   let core:Core|undefined;
   let chat:ReturnType<typeof sealedChat>|undefined;
+  const trace=options.trace&&tracer(options.trace,id=>indexes.get(id)??0);
+  let complete=false;
   try {
     const channel=chat=sealedChat(dir,clock);
     const modelErrors:string[]=[];
@@ -48,7 +53,8 @@ export async function freshRun(events:readonly SourceEventLine[], models:Models,
       entrance:{show:()=>false,presence:()=>"离线"},
       onModelError:()=>{modelErrors.push("main")},
       sorter:async(letters,desk,signal)=>{
-        const answers=await sorter(letters,desk,signal);
+        const asked=sorter(letters,desk,signal),ids=letters.map(l=>l.id);
+        const answers=await (trace?watchSort(asked,signal,ids,trace.sorting(ids)):asked);
         for(const l of letters) {
           const a=answers.get(l.id);
           const originals=hub.store.all<{id:number;native_id:string}>(`select s.id,s.native_id from source_events s
@@ -58,6 +64,7 @@ export async function freshRun(events:readonly SourceEventLine[], models:Models,
         }
         return answers;
       }});
+    trace?.attach(hub);
     const db=hub.store;
     const count=(q:string)=>Number(db.get("select count(*) n from "+q)?.n);
     const pending = new Map<string,{first:number;due:number}>();
@@ -69,6 +76,7 @@ export async function freshRun(events:readonly SourceEventLine[], models:Models,
       hub.loop.kick();
       await hub.idle();
       const p=progress();
+      trace?.pump();
       options.progress?.(p);
       if(p.errors>bad)bad=p.errors;
       if(modelErrors.length>=5||bad>10)throw Error("模型多次报错，停止推进");
@@ -86,6 +94,7 @@ export async function freshRun(events:readonly SourceEventLine[], models:Models,
       const at=Date.parse(line.occurred_at);
       await advance(at);
       clock.set(at);received++;
+      trace?.arrived(line);
       channel.emit(line);
       const key=line.chat.key,first=pending.get(key)?.first??at;
       pending.set(key,{first,due:Math.min(at+45000,first+180000)});
@@ -120,12 +129,17 @@ export async function freshRun(events:readonly SourceEventLine[], models:Models,
     const tools=db.all(`select j.status name,r.status result,count(*) n from journal j left join tool_results r on j.id=r.call_id
       where j.kind='call' group by j.status,r.status`);
     const toolsDone=tools.map(t=>({name:hub.actions.has(t.name)||["save_todo","update_matter","look_history","job_research","job_code_look","schedule_review","check_action","draft_reply","ask_owner","tell_owner","tool_search"].includes(t.name)?t.name:"other",result:t.result,n:t.n}));
+    complete=true;
+    trace?.finish(true);
     return {...final,models:[models.main.model.id,models.helper.model.id], routes,tasks,jobs,grants,matters,points,
       sources:rows.map(r=>({i:toId(r.native_id),analysis:r.analysis,origin:r.origin})),tools:toolsDone,
       failures:failures(hub),attention:attention(hub),external:channel.activity.external,
       prevented:channel.activity.blocked,started:channel.activity.jobs,notices:count("conversation where how='proactive'"),
-      sortFailures:count("journal where kind='sort' and status='error'"),held:count("inbox where state='oversize'")};
+      sortFailures:count("journal where kind='sort' and status='error'"),held:count("inbox where state='oversize'"),
+      ...(trace?{trace:trace.counts()}:{})};
   } finally {
+    // 清理以前先写完。写不出来也不能盖住原来的错。
+    if(!complete) try{trace?.finish(false);}catch{/* 原来的错更要紧。 */}
     try{core?.close();}finally{chat?.close();rmSync(dir,{recursive:true,force:true});}
   }
 }
