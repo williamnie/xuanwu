@@ -27,6 +27,17 @@ export class MatterChain {
     if (result.status !== "ok" || !result.facts.length) return false;
     return this.db.tx(() => {
       const [sourceId] = recordFacts(this.db, result.facts);
+      if (f.segments?.length && f.origin==="other") {
+        const old=this.db.get(`select s.*,p.segments,p.reply_to,lower(hex(m.id)) mid,m.rev
+          from source_events s join matter_events e on e.source_id=s.id join matters m on m.id=e.matter_id
+          join source_parts p on p.source_id=s.id where s.id=? and s.unavailable is null and p.segments is not null
+          and m.state='open' and e.status!='superseded' and exists(select 1 from matter_obligations o
+            where o.request_id=s.id and o.matter_id=m.id)
+          and not exists(select 1 from matter_links l where l.matter_id=m.id and l.entity_type in ('scope_point','scope_note')
+            and l.entity_id=cast(s.id as text) and l.from_rev=m.rev)`,sourceId);
+        // 升级前的真实原件重复投递只补位置，使用库里原有的分句编号，不按新的拆分重排旧责任。
+        if (old && readableRequest(this.core,old.mid)) noteParts(this.db,"matter:v1:"+old.mid,old.rev,sourceId,readChat(this.core,old));
+      }
       const revised = this.db.all(`select distinct lower(hex(m.id)) mid,m.rev,m.goal from source_events s
         join matter_events e on e.source_id=s.id join matters m on m.id=e.matter_id
         where s.source=? and s.account_key=? and s.kind='chat' and s.native_id=? and s.id<?

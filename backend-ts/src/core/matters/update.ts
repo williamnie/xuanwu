@@ -220,6 +220,19 @@ function apply(core: Core, turn: Turn, args: Args) {
     }
     if (args.waitingForPeer && (f.origin !== "other" || f.direction !== "incoming"))
       throw new Refused("请用对方本人的承诺原件");
+    if (turn.from==="self" && turn.mails.some(m=>m.channel==="承诺复查" && db.get(
+      "select 1 from commitment_checks where inbox_id=? and source_id=? and check_key like 'scope:%'",m.id,sourceId))) {
+      const part=args.segmentId;
+      if (!part || !args.goal?.trim() || args.matterId!==snap.matterId || args.rev!==rev || args.obligationId ||
+        !turn.mails.some(m=>db.get("select 1 from commitment_checks where inbox_id=? and source_id=? and check_key=?",
+          m.id,sourceId,"scope:"+key.toString("hex").toUpperCase()+":"+rev+":"+sourceId+":"+part)))
+        throw new Refused("逐项核对需要当前原件的分句、目标、事项编号和版本");
+      const same=snap.obligations.find(o=>sourceKey(o.request)===sourceKey(request) && o.deliverableKey===goal);
+      if (same && same.request.segmentId===part)
+        return {text:"这一分句的目标已经登记，继续沿用原责任 "+same.id,oid:same.id};
+      if (same || !missingPart(db,id,rev,sourceId,part))
+        throw new Refused("该目标或分句已登记，不能重复安排");
+    }
     const responsibleKey = args.waitingForPeer ? who : f.accountKey;
     const target = args.environment && { environment: environment(args.environment) ?? args.environment, ...(args.project ? { project: args.project } : {}) };
     ob = snap.obligations.find(o => reference(o.request) === reference(request) && o.deliverableKey === goal &&

@@ -97,7 +97,17 @@ function proof(core: Core, item: Request, id: string, rev: number): DeliveryFact
   return confirmed(delivery) ? delivery : undefined;
 }
 
-function targets(core: Core, item: Request, delivery: DeliveryFact, obligations: readonly Obligation[]) {
+function targets(core: Core, item: Request, delivery: DeliveryFact, obligations: readonly Obligation[], id: string) {
+  // J 所属的 T 已有逐项登记时，交付只能落给它实际办理的项。显式指定另一项也不能挪用。
+  const job = core.jobs.row(item.job!);
+  if (job.todo != null) {
+    const bindings = core.store.all(`select distinct l.role from matter_links l join matters m on m.id=l.matter_id
+      join matter_links t on t.matter_id=m.id and t.entity_type='todo' and t.entity_id=l.entity_id and t.role='owner'
+        and t.to_rev is null and t.from_rev=m.rev
+      where m.id=? and l.entity_type='obligation_todo' and l.entity_id=? and l.to_rev is null and l.from_rev=m.rev`,
+      matterKey(id), String(job.todo));
+    if (bindings.length) obligations = obligations.filter(o => bindings.some(b => b.role === o.id));
+  }
   const row = delivery.source === "delivery" && core.store.get<ChangeRow>("select * from deliveries where job_id=?", item.job!);
   const req = row && requestOf(row);
   const choices = obligations.filter(o => !item.obligationId || item.obligationId === o.id).filter(o => {
@@ -120,7 +130,7 @@ export function acceptDelivery(core: Core, item: Request) {
     if (!delivery) return;
     const existing = snap.obligations.filter(o => o.evidence.some(e => reference(e) === reference(delivery)));
     if (existing.length) return existing.length === 1 && existing[0].id;
-    const choices = targets(core,item,delivery,snap.obligations);
+    const choices = targets(core,item,delivery,snap.obligations,id);
     if (choices.length !== 1) return;
     const ob = choices[0];
     if (ob.responsibleKey !== ob.beneficiary.accountKey || ["waived","notified","fulfilled","takenOver"].includes(ob.progress)) return;
