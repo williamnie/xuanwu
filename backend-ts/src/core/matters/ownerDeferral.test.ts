@@ -205,6 +205,7 @@ test("中间隔着没登记的话再引用，也接不进来；直接引用原�
   const loose = await x.back("嗯嗯那个页面我看过", own), far = await x.back("客户说标题也有问题", loose);
   expect(await x.supplement(far)).toContain("没做");
   await locked(x, far, "隔一层");
+  expect(await x.supplement(await x.back("好的", loose))).toContain("没做");
   const extra = await x.back("客户说标题也有问题", x.source);
   expect(await x.supplement(extra)).toContain("已补充");
   expect(await x.use("save_todo", { id: "T1", sourceId: extra, known: "客户说标题也有问题" })).not.toContain("没做");
