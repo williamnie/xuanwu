@@ -39,10 +39,10 @@ test("主人引用原话说要晚点，时间问题收起来，到点再看；�
   expect(card.next_at).toBe(b.clock.now() + DAY);
   expect(x.db.get("select progress from matter_obligations")!.progress).toBe("responded");
   expect(x.work()).toEqual(before);
-  // 对方引用主人这句说知道了，能接到原来的事上，只记进展，不把复查往后推。
+  // 对方引用主人这句说知道了，能接到原来的事上。这句没带新内容，待办原样不动。
   const ok = await x.back("好的，按你计划来", own);
   expect(await x.supplement(ok)).toContain("已补充");
-  expect(await x.use("save_todo", { id: "T1", sourceId: ok, known: "对方说按主人的计划来" })).not.toContain("没做");
+  expect(await x.use("save_todo", { id: "T1", sourceId: ok, known: "对方说按主人的计划来" })).toContain("没做");
   expect(await x.use("save_todo", { id: "T1", sourceId: ok, state: "done" })).toContain("没做");
   expect(x.card()).toEqual(card);
   // 到点真的会醒来核对，不是放着就没下文。
@@ -163,4 +163,52 @@ test("问题没收起时，对方应一声用 ignore 收下就行，什么都不
     expect([text, await x.use("save_todo", { id: "T1", sourceId: more, known: text })]).toEqual([text, expect.stringContaining("没做")]);
   }
   expect(x.all("select * from todos")).toEqual(card);
+});
+
+/** 借这条原件改待办、另建、提问，都不行。不填原件编号也一样。 */
+async function locked(x: Awaited<ReturnType<typeof scene>>, sourceId: number, from: string) {
+  const before = x.snapshot();
+  for (const more of [{ sourceId }, {}]) for (const edit of [{ known: "那三页归甲" }, { next_step: "改详情页" }, { want: "把详情页也修了" }, { title: "修详情页" }, { next: "do_now" }, { next_at: "2099-01-01 10:00" }, { state: "done" }])
+    expect([from, edit, await x.use("save_todo", { id: "T1", ...more, ...edit })]).toEqual([from, edit, expect.stringContaining("没做")]);
+  expect(await x.save("修详情页", { sourceId })).toContain("没做");
+  expect(await x.use("ask_owner", { text: "要修详情页吗？", about: "详情页", choices: ["修", "不修"], sourceId })).toContain("没做");
+  expect([from, x.snapshot()]).toEqual([from, before]);
+}
+
+for (const text of ["那三页归我", "客户说标题也有问题", "详情页也一起看看哈", "好的，那三页归我", "好的，客户说标题也有问题"])
+  test("问题收起以后，对方借主人那句说别的事，接不进来：" + text, async () => {
+    const x = await scene();
+    const own = await x.say(later); await x.respond(own);
+    const more = await x.back(text, own);
+    expect(await x.supplement(more)).toContain("没做");
+    await locked(x, more, text);
+  });
+
+test("对方应的那声接上以后，改不了待办，也不能当跳板：再引用它的话，谁说的都接不进来", async () => {
+  const x = await scene(), own = await x.say(later); await x.respond(own);
+  const ack = await x.back("好的，按你计划来", own);
+  expect(await x.supplement(ack)).toContain("已补充");
+  await locked(x, ack, "应声");
+  for (const text of ["客户说标题也有问题", "好的"]) {
+    const more = await x.back(text, ack);
+    expect([text, await x.supplement(more)]).toEqual([text, expect.stringContaining("没做")]);
+    await locked(x, more, text);
+  }
+  const mine = await x.say("嗯，那三页归你", { replyTo: x.quote(ack) }), before = x.snapshot();
+  expect(await x.supplement(mine)).toContain("没做");
+  expect(await x.use("save_todo", { id: "T1", sourceId: mine, known: "那三页归甲" })).toContain("没做");
+  expect(x.snapshot()).toEqual(before);
+});
+
+test("中间隔着没登记的话再引用，也接不进来；直接引用原请求的补充照旧", async () => {
+  const x = await scene(), own = await x.say(later); await x.respond(own);
+  const loose = await x.back("嗯嗯那个页面我看过", own), far = await x.back("客户说标题也有问题", loose);
+  expect(await x.supplement(far)).toContain("没做");
+  await locked(x, far, "隔一层");
+  const extra = await x.back("客户说标题也有问题", x.source);
+  expect(await x.supplement(extra)).toContain("已补充");
+  expect(await x.use("save_todo", { id: "T1", sourceId: extra, known: "客户说标题也有问题" })).not.toContain("没做");
+  expect(x.card()).toMatchObject({ state: "open", next_kind: "wait_for" });
+  const next = await x.back("是首页的标题", extra);
+  expect(await x.supplement(next)).toContain("已补充");
 });
