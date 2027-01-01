@@ -147,3 +147,20 @@ test("同一件事里别的待办、等点的卡和在跑的活，一个都不�
   expect(x.card()).toMatchObject({ state: "open", next_kind: "wait_for" });
   expect({ work: x.work(), todo: x.db.get("select * from todos where id=?", other) }).toEqual(before);
 });
+
+test("问题没收起时，对方应一声用 ignore 收下就行，什么都不动；借主人那句接别的话仍不算核实过", async () => {
+  const x = await scene({ text: "清单在哪里拿？", about: "清单来源", choices: ["找甲要", "看群文件", "晚点再说"] }), own = await x.say(later);
+  await x.respond(own);
+  const card = x.all("select * from todos"), ack = await x.back("好的，按你计划来", own), before = x.snapshot();
+  expect(await x.supplement(ack)).toContain("没做");
+  expect(await x.use("update_matter", { operation: "ignore", sourceId: ack, reason: "对方应了一声" })).toContain("不改变现有事项");
+  expect(x.snapshot()).toEqual(before);
+  expect(x.all("select * from todos")).toEqual(card);
+  expect(x.card()).toMatchObject({ state: "open", next_kind: "ask_owner" });
+  for (const text of ["客户说标题也有问题", "那三页归我"]) {
+    const more = await x.back(text, own);
+    expect([text, await x.supplement(more)]).toEqual([text, expect.stringContaining("没做")]);
+    expect([text, await x.use("save_todo", { id: "T1", sourceId: more, known: text })]).toEqual([text, expect.stringContaining("没做")]);
+  }
+  expect(x.all("select * from todos")).toEqual(card);
+});
