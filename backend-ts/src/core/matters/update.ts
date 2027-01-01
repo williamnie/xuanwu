@@ -12,7 +12,7 @@ import { linkMatter, matterKey, recordFacts } from "./store.ts";
 import type { ChatFact, Obligation } from "./contracts.ts";
 import { subjectVersion } from "../subjects.ts";
 import { faultParts, missingPart, noteParts, sameOpenScope } from "./coverage.ts";
-import { retireAnsweredQuestion } from "./answeredQuestion.ts";
+import { missedQuestion, retireAnsweredQuestion } from "./answeredQuestion.ts";
 import { supplement } from "./supplement.ts";
 import { continueRelease } from "./releaseFollowup.ts";
 import { continueOwner } from "./ownerFollowup.ts";
@@ -171,6 +171,7 @@ function apply(core: Core, turn: Turn, args: Args) {
   if (args.answeredQuestion && (op!=="respond" || !args.sourceId || !args.matterId || !args.rev || !args.obligationId ||
       [args.goal,args.environment,args.project,args.dueWords,args.checkAt,args.waitingForPeer,args.independent].some(v=>v!==undefined)))
     throw new Refused("核对已回答的沟通问题只用 respond、原件、事项、版本和责任编号");
+  const answered = args.answeredQuestion ?? (op === "respond" ? missedQuestion(core,turn,{...args,sourceId}) : undefined);
   if (op === "supplement") {
     const extra = (["goal","environment","project","dueWords","checkAt","waitingForPeer","independent"] as const).filter(k => args[k] !== undefined);
     if (extra.length) throw new Refused("补充资料不能同时变更目标、责任或复查时间，去掉 " + extra.join("、"));
@@ -220,7 +221,7 @@ function apply(core: Core, turn: Turn, args: Args) {
   const goal = args.goal?.trim() || old!.goal;
   const check = args.checkAt ? parseLocal(args.checkAt, core.todos.zone) : undefined;
   if (check !== undefined && (!Number.isFinite(check) || check <= now)) throw new Refused("请指定将来的复查时间");
-  if (!args.answeredQuestion && (op === "track" || op === "respond" && args.matterId) && f.origin === "owner") {
+  if (!answered && (op === "track" || op === "respond" && args.matterId) && f.origin === "owner") {
     const linked = continueOwner(core,turn,sourceId,f,{...args, segmentId:segment(f,args)},check);
     if (linked) return linked;
   }
@@ -286,8 +287,8 @@ function apply(core: Core, turn: Turn, args: Args) {
     if (!ob || ob.responsibleKey !== ob.beneficiary.accountKey || owner || f.origin !== "owner" || f.direction !== "outgoing" || f.recipientKey !== ob.beneficiary.recipientKey
       || f.source !== ob.beneficiary.source || f.accountKey !== ob.beneficiary.accountKey)
       throw new Refused("未核实主人向当事人作出的答复");
-    if (args.answeredQuestion) {
-      retireAnsweredQuestion(core,turn,{sourceId,matterId:id,rev,obligationId:ob.id,answeredQuestion:args.answeredQuestion});
+    if (answered) {
+      retireAnsweredQuestion(core,turn,{sourceId,matterId:id,rev,obligationId:ob.id,answeredQuestion:answered});
     }
     if (op === "notify") {
       verifyNotice(core, id, rev, f, ob);

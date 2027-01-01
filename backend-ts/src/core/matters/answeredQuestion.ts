@@ -18,6 +18,8 @@ const now= /^(?:好(?:的)?|可以|那就|就)?(?:现在|马上|这会儿|咱们
 const other= /^(?:等会儿?|一会儿?|等下|待会儿?|稍等|稍后|晚点|改天|不急|暂不|先不|之后|推迟|先忙|继续修|先修|先处理|先解决|先排查|先改|继续处理|先改完|先把)(?:手头的?|当前的?|现有的?)?(?:问题|故障|[Bb][Uu][Gg]|工作|缺陷|任务|手头|事情|开会|聊|沟通|通话|语音)?(?:完|好|修完|忙完)?(?:再聊|再说|再开会|再沟通)?(?:吧)?$/u;
 const written=/^(?:用|发|直接|选|先)?(?:文字|打字|文字版|文字消息)(?:沟通|说明|讨论|讲解|介绍|聊)?(?:就好|就行|吧|即可|好了)?$/u;
 const workOrder=/(?:修(?:复|好|完|下|一下)?|处理|排查|解决|改(?:完|好|一下)?)(?:[\p{Script=Han}]{0,12})?(?:问题|故障|缺陷|[Bb][Uu][Gg])/u;
+/** 应下来，再去拿通话要用的东西，就是答应现在语音。只说找设备、找文件的不算。 */
+const headset=/^(?:行|好的?|可以|ok)(?:的|啊|呀)?(?:那)?(?:等|让)?(?:我)(?:先)?(?:去)?(?:找|拿|戴|连|接|插)(?:一?下|一?个|上|好)?(?:耳机|耳麦|麦克风)(?:就来|马上来)?$/iu;
 function option(raw:string) {
   const s=narrow(raw);
   if(written.test(s))return "written";
@@ -96,7 +98,7 @@ function directReply(core:Core,req:ChatFact,reply:ChatFact,sourceId:number) {
     prepared=true;
   }
   const text=narrow(reply.text);
-  return written.test(text) || now.test(text) || !!(q || prepared) && /^(?:可以了?|好的?|行|ok{1,3})(?:现在|那就)?(?:来吧|开始吧|来|开始)$/iu.test(text);
+  return written.test(text) || now.test(text) || headset.test(text) || !!(q || prepared) && /^(?:可以了?|好的?|行|ok{1,3})(?:现在|那就)?(?:来吧|开始吧|来|开始)$/iu.test(text);
 }
 
 function answers(core:Core,turn:Turn) {
@@ -154,6 +156,15 @@ export function answeredQuestionHints(core:Core,turn:Turn):string[] {
     if(list.length!==1)return [];
     return ["主人可能已在原单聊答复普通沟通问题。核实后可用 update_matter 的 respond 并带上以下编号，仅收起该问卡。别的请求照常跟进，这不授权任何操作。","│ "+JSON.stringify(list[0])];
   } catch {return [];}
+}
+
+/** 主脑记回应时漏带了问题编号。程序自己核对得出唯一一道、且正是这一条原件和这一项责任的，才补上。 */
+export function missedQuestion(core:Core,turn:Turn,args:Partial<Input>):AnsweredQuestion|undefined {
+  try {
+    const list=answers(core,turn),one=list[0];
+    if(list.length===1 && one.sourceId===args.sourceId && one.matterId===args.matterId && one.obligationId===args.obligationId &&
+      (args.rev===undefined || one.rev===args.rev))return one.answeredQuestion;
+  } catch { /* 核对不出来就照常只记回应，问题留着。 */ }
 }
 
 /** 和 respond 同一事务。只收起这一版问题，不生成主人消息、选择指令或授权，不改业务结论。 */
