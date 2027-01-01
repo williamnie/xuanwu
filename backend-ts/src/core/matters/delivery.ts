@@ -12,6 +12,7 @@ import { evidence, materialsOf, sourceRisk } from "./sources.ts";
 import { advance, hasDraft, progress, settle } from "./lifecycle.ts";
 import { sameEvidenceBase as sameRequest } from "../communication/replies/evidence.ts";
 import { belongs, matchesTarget } from "./binding.ts";
+import { answeredByLooking } from "./readOnlyResult.ts";
 import { acknowledgement, checkDraftScope } from "./draftScope.ts";
 import { confirmed, reference, sameTarget } from "./decisions/evidence.ts";
 import { MATTER_VERSION, type AnswerBinding, type Conversation, type Obligation, type Basis, type Address, type DeliveryFact, type Fact, type Judgment, type ReplyBinding } from "./contracts.ts";
@@ -133,6 +134,9 @@ export function acceptDelivery(core: Core, item: Request) {
     const choices = targets(core,item,delivery,snap.obligations,id);
     if (choices.length !== 1) return;
     const ob = choices[0];
+    // 查证、只读查看和后台命令没有程序核实过的交付。先前已由代码交付核实的，补验只沿用那一份。
+    if (delivery.source === "job" && core.jobs.row(item.job!).kind !== "code" && !answeredByLooking(core,id,ob))
+      return ob.progress === "delivered" && ob.evidence.some(e => e.kind === "delivery" && e.source === "delivery" && e.nativeId === recheckOf(core,item.job!)) ? ob.id : undefined;
     if (ob.responsibleKey !== ob.beneficiary.accountKey || ["waived","notified","fulfilled","takenOver"].includes(ob.progress)) return;
     if (ob.target?.project) delivery.project = ob.target.project;
     const request = db.get(`select s.occurred_at from source_events s join matter_obligations o on s.id=o.request_id
@@ -143,6 +147,21 @@ export function acceptDelivery(core: Core, item: Request) {
     progress(db,id,source,"交付已核实，请核对当事人是否还在等回复",core.clock.now(),core.clock.now()+60000);
     return ob.id;
   });
+}
+
+/** 程序登记的只读补验，查的是哪一次代码交付。 */
+function recheckOf(core: Core, job: number): string | undefined {
+  return core.store.get("select status from journal where kind='mark' and text=? order by id desc limit 1", "chat-look:J" + job)?.status;
+}
+
+export const unfinished = "这次的活只是查证，原请求要的事还没办。先接着派工或等主人同意，真办完再给对方交代结果。要让主人知道进展用 tell_owner";
+/** 这个活是查证类的，它名下的事还不能算交付。 */
+export function lookedOnly(core: Core, item: Request) {
+  const job = item.job && core.jobs.row(item.job), id = scope(core,item);
+  if (!job || job.kind === "code" || job.state !== "done" || !id) return false;
+  const open = loadMatter(core.store,id).obligations.filter(o => (!item.obligationId || o.id === item.obligationId)
+    && ["pending","responded"].includes(o.progress));
+  return open.length > 0 && !open.some(o => answeredByLooking(core,id,o));
 }
 
 export function waiveReply(core: Core, item: Request, reason: string) {
@@ -168,6 +187,7 @@ export function prepareDraft(core: Core, item: Request, text: string): Plan {
   const chosen = acceptDelivery(core,item);
   const snapshot = loadMatter(db,id), { v, rev, matterId, lastSeq, decidedSeq, watermarks } = snapshot;
   if (snapshot.state !== "open" || item.job && businessHeld(core,item.job)) throw new Refused("这件事已停或已办完，不能再交旧稿");
+  if (item.job && !chosen && lookedOnly(core,item)) throw new Refused(unfinished);
   const selector = item.obligationId || chosen;
   const ids = item.obligationIds ?? (selector ? [selector] : snapshot.obligations.map(o => o.id));
   if (!ids.length || ids.length > 8 || !item.obligationIds && ids.length !== 1 || new Set(ids).size !== ids.length ||
@@ -191,7 +211,7 @@ export function prepareDraft(core: Core, item: Request, text: string): Plan {
     const deliveryId = delivery?.source === "delivery" ? delivery.ref.slice("delivery:".length) : undefined;
     const job = deliveryId ? db.get("select job_id from deliveries where delivery_id=? and attempt_id=?",deliveryId,delivery!.attemptRef)?.job_id
       : delivery?.mode === "result" ? Number(delivery.nativeId.slice(1)) : undefined;
-    if (delivery && (!job || item.job && chosen === oid && job !== item.job || businessHeld(core,job)))
+    if (delivery && (!job || item.job && chosen === oid && job !== item.job && !(delivery.source === "delivery" && delivery.attemptRef === recheckOf(core,item.job)) || businessHeld(core,job)))
       throw new Refused("这次任务与交付不一致，请核对当前版本");
     const binding: ReplyBinding | AnswerBinding = { obligationId: ob.id, request: ob.request, rev,
       ...(delivery ? { purpose: "notify", delivery: evidence(delivery), attemptRef: delivery.attemptRef }

@@ -1,4 +1,4 @@
-import { acceptDelivery, scope, traceDelivery, waiveReply } from "./matters/delivery.ts";
+import { acceptDelivery, lookedOnly, scope, unfinished, traceDelivery, waiveReply } from "./matters/delivery.ts";
 import { loadMatter } from "./matters/integration.ts";
 import { linkMatter, matterKey } from "./matters/store.ts";
 import { reusedTodo } from "./matters/ownerFollowup.ts";
@@ -317,6 +317,7 @@ export class Requester {
           obligations: snapshot.obligations.slice(0,12).map(o => ({ obligationId: o.id, goal: o.deliverable, progress: o.progress, segmentId: o.request.segmentId })),
         })] : []),
         ...(origin.note ? ["│ " + JSON.stringify(origin.note.slice(0, 500))] : []),
+        ...(!chosen && lookedOnly(this.core, item) ? [unfinished] : []),
         ...(route?.context ? [route.context.text] : []),
         status ? "这次结果的回话已经处理过，不要重复。" :
           "先核实整件事办到哪。还缺步骤就接着办或约好再查。办完或受阻时，结合原话、主人是否已经答复和对方的新消息，独立判断是否需要回复。",
