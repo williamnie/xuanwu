@@ -63,6 +63,9 @@ export class Todos {
     if (asking && (args.next || args.next_step !== undefined || args.choices || args.state) &&
         (this.core.issueReports.applies(turn) || old && hasBoardQuestion(this.core, old.id)))
       throw new Refused("看板任务要用 ask_owner 核对原单后提问，不能用待办改写决定");
+    if (old?.state==="open" && old.next_kind==="ask_owner" && ["other","ai","feed"].includes(turn.from) &&
+        (args.next || args.next_step!==undefined || args.choices || args.state || args.want!==undefined || args.title!==undefined || args.finish_when!==undefined))
+      throw new Refused("这道问题正在等主人回答，不能用待办改写。另一道问题请用 ask_owner 单独提问");
     return this.save(id, args, turn);
   }
 
