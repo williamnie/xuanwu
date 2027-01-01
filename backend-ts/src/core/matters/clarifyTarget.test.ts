@@ -194,3 +194,26 @@ test("说了结果或答应了要做，后面再带一句问话，也不提这�
   }
   expect(x.core.gate.open()).toEqual([]);
 });
+
+for (const text of ["这次指的是哪个提交号？", "请问这次要发布的是哪个版本号？"])
+  test("问哪个提交号、哪个版本号，和问哪个分支一样：出卡等主人点，发出去也还欠着：" + text, async () => {
+    const x = await scene(), before = x.target();
+    expect(await x.draft(text)).not.toContain("没做");
+    expect(x.core.gate.row(1).state).toBe("card");
+    expect(b.world.effects()).toHaveLength(0);
+    await x.send();
+    expect(b.world.effects()).toHaveLength(1);
+    expect(x.now()).toEqual({ progress: "responded", matter: "open" });
+    expect(x.target()).toEqual(before);
+    expect(x.all("select * from jobs")).toEqual([]);
+  });
+
+test("带着提交号、版本号说结果、答应、改范围或夹别的，照旧拦住", async () => {
+  const x = await scene();
+  for (const text of ["已经发了这个提交号", "验收通过的是哪个版本号？", "已部署，是哪个提交号？", "我先发这个版本号", "我要发哪个版本号？", "好的，马上发，是哪个版本号？", "要回滚到哪个提交号？", "要发哪个版本号到生产？", "明天发哪个提交号？", "要不要换成别的版本号？", "哪个版本号同意上线？", "是哪个版本号，要不要一起发旧版？", "版本号是最新的", "哪个工单号？"]) {
+    expect([text, onlyAsksWhich(text)]).toEqual([text, false]);
+    expect([text, await x.draft(text)]).toEqual([text, expect.stringContaining("没做")]);
+  }
+  expect(x.core.gate.open()).toEqual([]);
+  expect(x.now()).toEqual({ progress: "pending", matter: "open" });
+});
