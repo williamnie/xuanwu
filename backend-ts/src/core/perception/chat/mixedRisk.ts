@@ -1,7 +1,7 @@
 import type { Core } from "../../core.ts";
 import type { Turn } from "../../turn.ts";
 import type { Mail } from "../../inbox.ts";
-import { visibleHistory } from "../../knowledge/visibility.ts";
+import { visibleHistory, visibleMatter } from "../../knowledge/visibility.ts";
 import { subjectVersion } from "../../subjects.ts";
 import { readChat } from "../../matters/sources.ts";
 import { redactSensitiveText } from "../../../util/redact.ts";
@@ -11,7 +11,7 @@ const prefix="mixed-check:";
 const plain=(text:string)=>text.split(/\n> 引用 /)[0].slice(0,4000).trim();
 const cancellation=/(?:不用|无需|不必|不需要|别再|先别|先不要|不要再)(?:再|继续)?(?:查|修|处理|做|跟进|改|切|弄|动|回|管)|撤销|取消了|先暂停|暂时搁置|停止处理/u;
 const resolved=/(?:已(?:经)?|现在|目前|刚才|终于|现在又)(?:[\s都又也能可]*)(?:恢复正常|正常|解决|修好|修复|恢复了|没问题|好了|可以了|能用了)|问题解决了|(?:已经|已|刚)(?:切|改|换|调)回/u;
-const stuck=/(?:失败|报错|打不开|进不去|没(?:有)?(?:再)?(?:动|进展|反应|结果|变化|响应)|不动|卡住|不行|没好|超时|没解决|无法(?:进入|使用|完成)|不工作|未恢复|未解决|不对劲)/u;
+const stuck=/(?:失败|报错|打不开|进不去|没(?:有)?(?:再)?(?:动|进展|反应|结果|变化|响应)|不动|卡(?:住|在|着)|不行|没好|超时|没解决|无法(?:进入|使用|完成)|不工作|未恢复|未解决|不对劲)/u;
 const repeated=/(?:仍(?:然|旧)?|依旧|还是|一直|再次|仍旧|照旧|还在|重试|复现|又试|再试)/u;
 const future=/(?:等|待|到时|用完|测完|测试完|结束|完成后|完了|好了|稍后|回头|之后|一会儿?|再|晚点|后面|弄完|完事)/u;
 const revert=/(?:切|改|换|调|转|设|还原|恢复)(?:置)?(?:回|回来|回去)|恢复(?:生产|正式|原来|原状|配置|环境|原配置)|(?:恢复|还原)(?:[了吧啊哈。！!\s]|$)/u;
@@ -30,13 +30,19 @@ export function mixedRisk(text:string):"fault"|"condition"|undefined {
 const internal=(turn:Turn)=>turn.from==="self" && turn.mails.length===1 && turn.mails[0].who==="self" &&
   turn.mails[0].channel===channel && turn.mails[0].key?.startsWith(prefix);
 
-export function mixedRiskTool(turn:Turn,name:string,input?:unknown) {
+export function mixedRiskTool(turn:Turn,name:string,input?:unknown,core?:Core) {
   if(!internal(turn))return;
   const args=input as Record<string,unknown>|null;
   if (name!=="update_matter" || !args || !Number.isSafeInteger(args.sourceId) || !["track","ignore","supplement"].includes(String(args.operation)))
     return "本轮只核对原件和安排复查，不能直接派工、发消息、切换环境或批准任何动作";
   if (args.operation==="track" && (!String(args.goal??"").trim() || typeof args.checkAt!=="string" || !args.checkAt.trim()))
     return "只记录后续核查，必须提供明确目标和将来的复查时间";
+  if(core){
+    const risk=evidence(core,turn.mails[0]).find(r=>r.id===args.sourceId);
+    if(!risk)return "只核查本次仍可见、尚未处理的原件";
+    if(risk.type==="condition" && args.operation==="track" && args.waitingForPeer!==true)
+      return "等待对方通知必须注明 waitingForPeer=true，不能直接改回";
+  }
 }
 
 type Risk = {id:number;type:"fault"|"condition";text:string;at:number;source:string;account_key:string;chat_key:string;actor_key:string};
@@ -44,6 +50,9 @@ type Risk = {id:number;type:"fault"|"condition";text:string;at:number;source:str
 function evidence(core:Core,mail:Mail):Risk[] {
   const db=core.store;
   if(!visibleHistory(core,"inbox",mail.id))return [];
+  if(mail.who==="self" && db.get(`select 1 from journal where kind='stop' and text like '全停：%'
+      and id>(select max(j.id) from journal j join source_inbox i on j.text='mixed-check:E'||i.source_id
+        where j.kind='mark' and i.inbox_id=?)`,mail.id))return [];
   const all=db.all(`select s.*,p.reply_to from source_events s join source_inbox i on i.source_id=s.id
     left join source_parts p on p.source_id=s.id where i.inbox_id=? and s.kind='chat' and s.origin='other'
       and s.direction='incoming' and s.recipient_key=s.account_key and s.unavailable is null order by s.occurred_at,s.id limit 25`,mail.id);
@@ -79,7 +88,9 @@ function cleared(core:Core,r:Record<string,any>,type:"fault"|"condition") {
   for(const row of later) {
     const f=readChat(core,row),x=plain(f.text);
     if(f.replyTo && (f.replyTo.nativeId!==r.native_id || f.replyTo.revision!==r.revision))continue;
-    if(f.unavailable || mixedRisk(x))continue;
+    if(f.unavailable || mixedRisk(x) || /另(?:一|外)|别的|其他|其它/u.test(x))continue;
+    // 没明确引用时，只认直接说明状态的后话。给另一件事的答复不能消掉线索。
+    if(!f.replyTo && !/^(?:[啊嗯哦好啦了，,。\s]*)(?:这(?:个|边)|问题|刚才|刚刚|刚|现在|目前|已|不用|不必|无需|先别|取消|撤销|停止)/u.test(x))continue;
     if(cancellation.test(x))return true;
     if(type==="fault" ? resolved.test(x) : /(?:已|已经|刚刚)(?:经)?(?:切|调|改|换)回|(?:已经)?恢复(?:了)?(?:原配置|原环境)/u.test(x))return true;
   }
@@ -93,6 +104,18 @@ function cleared(core:Core,r:Record<string,any>,type:"fault"|"condition") {
     r.id,r.actor_key,type);
 }
 
+function related(core:Core,f:Risk) {
+  const rows=core.store.all<{mid:Buffer;req:number;goal:string;rev:number;oid:string}>(`select distinct m.id mid,m.rev,m.goal,o.request_id req,o.id oid
+    from source_events s join matter_obligations o on o.request_id=s.id join matters m on m.id=o.matter_id
+    join matter_events e on m.id=e.matter_id and e.source_id=s.id
+    where s.source=? and s.account_key=? and s.chat_key=? and s.actor_key=? and s.origin='other' and s.kind='chat'
+      and s.direction='incoming' and s.unavailable is null and s.occurred_at<=? and e.status!='superseded'
+      and m.state='open' and o.progress in ('pending','responded','delivered')
+    order by s.occurred_at desc,s.id desc limit 3`,f.source,f.account_key,f.chat_key,f.actor_key,f.at);
+  return rows.filter(r=>visibleMatter(core,r.mid)).map(r=>({request:"E"+r.req,goal:redactSensitiveText(r.goal).slice(0,100),
+    matterId:"matter:v1:"+Buffer.from(r.mid).toString("hex"),rev:r.rev,obligationId:r.oid}));
+}
+
 export function mixedRiskContext(core:Core,turn:Turn):string {
   if(!internal(turn))return "";
   const facts=evidence(core,turn.mails[0]);
@@ -100,6 +123,7 @@ export function mixedRiskContext(core:Core,turn:Turn):string {
   return ["内部原件核对。只用 update_matter 记录同一问题的后续复查或明确依据，不向主人播报，不派工、不外发、不改环境。",
     "确认已有明确任务可用 supplement 关联。相同故障只留一项。需要复查时用 track，写 sourceId、goal、reason 和将来的 checkAt。确认撤销或确有解决依据才能 ignore。",
     "等待对方通知的用 waitingForPeer=true。临时设置已改好不代表可以恢复，通知没到不能提前切换。",
+    "同一会话的在办候选，仅供核实，不能按同一人或时间相近认定同一件事："+JSON.stringify(related(core,facts.at(-1)!)),
     ...facts.map(f=>"│ "+JSON.stringify({原件:"E"+f.id,核对:f.type==="fault"?"异常是否仍未解除":"等待后续通知的条件",原话:redactSensitiveText(f.text).slice(0,400)}))].join("\n");
 }
 
@@ -107,24 +131,40 @@ export function mixedRiskContext(core:Core,turn:Turn):string {
 export function finishMixedRisks(core:Core,turn:Turn):void {
   if(turn.void||turn.job||turn.hand||turn.from!=="other"&&!internal(turn))return;
   const db=core.store;
+  const groups=new Map<string,Map<number,Risk>>();
   for(const original of turn.mails) {
     const mail=db.get<Mail>("select * from inbox where id=? and state='done' and read_at is not null",original.id);
     if (!mail || mail.sender!==original.sender || mail.key!==original.key || mail.who!==turn.from || mail.channel!==original.channel)continue;
     const facts=evidence(core,mail);
     if(internal(turn)){
-      for(const f of facts)if(db.get("select 1 from source_events where id=? and analysis='pending'",f.id))
+      // 再看时没有任何办理依据（包括工具参数错误）就留给正常的承诺复查；自己不再重发核对信。
+      for(const f of facts){
+        db.run("update source_events set analysis='pending' where id=? and analysis='ignored'",f.id);
         core.journal.add("mark",{text:"mixed-pending:E"+f.id,status:f.type,turn:turn.id});
+      }
       continue;
     }
-    const pending=facts.filter(f=>!db.get(`select 1 from source_inbox i join inbox m on m.id=i.inbox_id
-       where i.source_id=? and m.who='self' and m.channel=? and m.key like 'mixed-check:%'`,f.id,channel));
-    if(!pending.length)continue;
-    const id=core.inbox.put({who:"self",name:"原件核对",channel,key:prefix+mail.id,body:"仅核对本批原件中的持续异常或等待条件。没有新的操作授权。"});
-    if(!id)continue;
-    for(const f of pending){
-      db.run("insert or ignore into source_inbox(source_id,inbox_id) values(?,?)",f.id,id);
-      db.run("update source_events set analysis='pending' where id=? and analysis='ignored'",f.id);
-      core.journal.add("mark",{text:"mixed-check:E"+f.id,status:f.type,turn:turn.id});
+    for(const f of facts){
+      if(db.get(`select 1 from source_inbox i join inbox m on m.id=i.inbox_id
+         where i.source_id=? and m.who='self' and m.channel=? and m.key like 'mixed-check:%'`,f.id,channel))continue;
+      const scope=JSON.stringify([f.source,f.account_key,f.chat_key,f.actor_key]);
+      if(!groups.has(scope))groups.set(scope,new Map());
+      groups.get(scope)!.set(f.id,f);
+    }
+  }
+  for(const rows of groups.values()){
+    const ordered=[...rows.values()].sort((a,b)=>a.at-b.at||a.id-b.id);
+    // 同一轮同一人连续反馈只核查一次。不要把并行发件人的私聊塞到同一个上下文。
+    for(let start=0;start<ordered.length;start+=8){
+      const group=ordered.slice(start,start+8);
+      const id=core.inbox.put({who:"self",name:"原件核对",channel,key:prefix+subjectVersion(group.map(f=>f.id)),
+        body:"仅核对本批原件中的持续异常或等待条件。没有新的操作授权。"});
+      if(!id)continue;
+      for(const f of group){
+        db.run("insert or ignore into source_inbox(source_id,inbox_id) values(?,?)",f.id,id);
+        db.run("update source_events set analysis='pending' where id=? and analysis='ignored'",f.id);
+        core.journal.add("mark",{text:"mixed-check:E"+f.id,status:f.type,turn:turn.id});
+      }
     }
   }
 }
