@@ -12,11 +12,12 @@ type Hooks = Parameters<Link["listen"]>[0];
 let b: Bench;
 afterEach(() => b?.dispose());
 
-async function setup(type:"direct"|"group"="direct", plugin="dingtalk") {
+async function setup(type:"direct"|"group"="direct", plugin="dingtalk",legacy=false) {
   b=await bench();
   const {core}=b, db=core.store;
   let hooks!:Hooks, flush!:(chat?:string)=>void;
-  const link={source:{catch_up:"history"},listen(h:Hooks){hooks=h; h.up("org:verified");return ()=>{};}} as unknown as Link;
+  const account=legacy ? undefined : "org:verified";
+  const link={source:{catch_up:"history"},listen(h:Hooks){hooks=h; h.up(account);return ()=>{};}} as unknown as Link;
   core.plug(chatPackage({plugin,name:"工作",clock:b.clock,work:b.dir,dir:b.dir,home:b.dir,link,
     onFlush:f=>flush=f,quiet:[3600000,3600000],catchUpAfter:3600000,settings:{on:true,set:{}}}));
   let sequence=0;
@@ -25,7 +26,7 @@ async function setup(type:"direct"|"group"="direct", plugin="dingtalk") {
     hooks.event({type:"event",id,chat:{key:"room",type,label:"同名会话"},sender:{key:sender,name:"同名"},
       occurred_at:new Date(b.clock.now()+(time??sequence)*1000).toISOString(),text,is_self:sender==="mine",truncated:false,
       reply_target:type==="direct" ? {chat:"direct",conversationId:"room",openDingtalkId:"p"} : {chat:"group",conversationId:"room"},
-      thread_key:"",url:null,hints:{mentions_self:sender!=="mine",...hints}},"org:verified");
+      thread_key:"",url:null,hints:{mentions_self:sender!=="mine",...hints}},account);
     return id;
   }
   const source=(id:string)=>db.get("select id from source_events where native_id=?",id)!.id as number;
@@ -171,4 +172,26 @@ test("本人未点名群发不替别人作答，任务回话上下文不会披�
   expect(ctx.text).toContain("发给甲的版本说明");
   expect(ctx.text).toContain("未核实收件人");
   expect(ctx.text).not.toMatch(/给乙的内部说明|这版你们看一下/);
+});
+
+test("复查前才到达的本人回信，只阻止其明确引用的那一项，不吞同信另一项",async()=>{
+  const x=await setup();
+  const a=x.say("p","帮忙登记甲"),z=x.say("p","另外登记乙");
+  x.flush();
+  const m=x.mail("p");
+  expect(x.silent(m,[a,z])).toBeDefined();
+  x.say("mine","乙我自己处理了",{quoted_message_id:z});
+  x.flush();
+  const retry=nextFirstMails(x.core).find(r=>r.id===m.id);
+  expect(retry?.note).toContain("E"+x.source(a));
+  expect(retry?.note).not.toContain("E"+x.source(z));
+});
+
+test("无组织标识的旧群聊同批出现本人发言，单独给主脑判断，不串入对方原话",async()=>{
+  const x=await setup("group","dingtalk",true);
+  x.say("p","请安排开发");
+  x.say("mine","还有另一个客户我明天跟进");
+  x.flush();
+  expect(x.mail("p").note??"").not.toContain("另一个客户");
+  expect(x.db.get("select body from inbox where who='feed'")?.body).toContain("另一个客户");
 });
