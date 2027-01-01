@@ -4,7 +4,7 @@ import { isAbsolute, join, relative, sep } from "node:path";
 import type { SourceEventLine } from "../../../pi/inbox/sourceEvent.ts";
 import type { Clock } from "../../clock.ts";
 import type { Action, Package, Worker } from "../../package.ts";
-import { chatPackage } from "../../packages/chat.ts";
+import { chatPackage, type Wait } from "../../packages/chat.ts";
 import type { plugged } from "../../packages/plugged.ts";
 import { CODE, CODE_LOOK, codeParams, RESEARCH } from "../../packages/workerAbout.ts";
 
@@ -36,6 +36,14 @@ export function sealedChat(dir: string, clock: Clock, options: { investigate?: I
   let hooks: Hooks | undefined, finish: (() => void) | undefined;
   let flushNow: ((key?:string)=>void) | undefined;
   let closed = false;
+  // 什么时候送、顺延还是取消，全由正式聊天包自己决定，这里只替它记着模拟时钟上的时间。
+  const waiting = new Set<{ due: number; work: () => void }>();
+  const wait: Wait = {
+    now: () => clock.now(),
+    set(work, ms) { const one = { due: clock.now() + ms, work }; waiting.add(one); return one; },
+    clear(one) { waiting.delete(one as never); },
+  };
+  const next = () => [...waiting].sort((a, b) => a.due - b.due)[0];
   const block = async (): Promise<never> => { activity.blocked++; throw Error(denied); };
   const link = {
     source: {},
@@ -50,8 +58,8 @@ export function sealedChat(dir: string, clock: Clock, options: { investigate?: I
   const raw = chatPackage({
     plugin: "dingtalk", name: "钉钉", clock, dir: root, home: root, work: join(root, "work"),
     settings: { on: true, set: {} }, link,
-    // 合批由外层模拟时钟显式驱动。不能让模型耗时改变时间顺序。
-    quiet: [0x7fffffff, 0x7fffffff],
+    // 合批的时长和规则用正式的，钟用模拟的。不能让模型耗时改变时间顺序。
+    wait,
     onFlush(fn) { flushNow = fn; },
   });
   const original = raw.actions.find(action=>action.name==="dingtalk_send")!;
@@ -80,7 +88,7 @@ export function sealedChat(dir: string, clock: Clock, options: { investigate?: I
     if (closed) return;
     closed = true;
     finish?.();
-    hooks = undefined; flushNow = undefined; finish = undefined;
+    hooks = undefined; flushNow = undefined; finish = undefined; waiting.clear();
   }
   const packages: Package[] = [{
     id: raw.id, actions: [preview], open: raw.open, matterText: raw.matterText,
@@ -108,6 +116,14 @@ export function sealedChat(dir: string, clock: Clock, options: { investigate?: I
       const at = Date.parse(line.occurred_at);
       if (!Number.isFinite(at) || at > clock.now()) throw Error("只允许注入已经到达的原件");
       hooks.event(line,account);
+    },
+    /** 下一批几点送，没有在等的就是 undefined。 */
+    nextAt: () => next()?.due,
+    /** 送出到点的一批。先把时钟拨到 nextAt。 */
+    release() {
+      const one = next();
+      if (!one || one.due > clock.now()) throw Error("还没有到点的消息");
+      waiting.delete(one); one.work();
     },
     flush(key?: string) {
       if (!hooks || closed || !flushNow) throw Error("回放渠道未连接");

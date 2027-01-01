@@ -35,6 +35,7 @@ export interface ChatSettings {
   /** 老玄武的库。第一次接上时，从那里接过认识的会话和消息读到了哪。 */
   handover?: string;
 }
+export interface Wait { now(): number; set(work: () => void, ms: number): unknown; clear(timer: unknown): void }
 interface Options {
   /** backend-ts/plugins 下的目录名。 */
   plugin: string;
@@ -46,6 +47,7 @@ interface Options {
   /** 离线回放可注入假渠道并按模拟时钟结束合批，生产使用真实监听器的静默计时。 */
   link?: ReturnType<typeof plugged>;
   onFlush?: (flush: (chatKey?: string) => void) => void;
+  /** 合批等多久用的钟。回放换成模拟时钟，等不等、等到几点仍由这里定。 */ wait?: Wait;
   backoff?: number[]; catchUpAfter?: number; pollEvery?: number;
 }
 type Deliver = Parameters<NonNullable<Package["receive"]>>[0];
@@ -84,7 +86,7 @@ export function chatPackage(options: Options): Package {
   let deliver: Deliver | undefined;
   let observe: ((records: WatchRecord[]) => void) | undefined, watchAccount: string | undefined;
   let state = "正在连", changed: (() => void) | undefined;
-  const timers = new Map<number, { timer: ReturnType<typeof setTimeout>; since: number }>();
+  const timers = new Map<number, { timer: unknown; since: number }>(), wait: Wait = options.wait ?? { now: () => Date.now(), set: (work, ms) => setTimeout(work, ms), clear: timer => clearTimeout(timer as Timer) };
 
   const find = (ref: unknown) => !available() ? undefined : get<Chat>("select * from chats where ref=?", String(ref ?? "").trim());
   const targetOf = (chat: Chat): Target => ({ ...chat, target: chat.target ? JSON.parse(chat.target) as Record<string, unknown> : null });
@@ -229,7 +231,7 @@ export function chatPackage(options: Options): Package {
       JSON.stringify((line.attachments ?? []).map(file => ({ ...file, name: clean(file.name, 60) }))), called, given, HISTORY_ONLY, Number(revised));
     const fast = (fresh || revised) && !["excluded", "context_only"].includes(tier) ? relay.record(line, chat, clock.now(), write) : write();
     if (fast && waits) {
-      clearTimeout(timers.get(chat.id)?.timer); timers.delete(chat.id); hand(chat.id); return;
+      wait.clear(timers.get(chat.id)?.timer); timers.delete(chat.id); hand(chat.id); return;
     }
     if (waits || get("select 1 from messages where chat=? and given=0 and call>0 and sender=?", chat.id, sender)) settle(chat);
   }
@@ -242,9 +244,9 @@ export function chatPackage(options: Options): Package {
 
   /** 人说一件事常常分几句，等这个会话安静下来再送，免得拆成两件。 */
   function settle(chat: Chat): void {
-    const old = timers.get(chat.id), since = old?.since ?? Date.now();
-    clearTimeout(old?.timer);
-    timers.set(chat.id, { since, timer: setTimeout(() => { timers.delete(chat.id); hand(chat.id); }, Math.max(0, Math.min(quietFor, since + quietMost - Date.now()))) });
+    const old = timers.get(chat.id), since = old?.since ?? wait.now();
+    wait.clear(old?.timer);
+    timers.set(chat.id, { since, timer: wait.set(() => { timers.delete(chat.id); hand(chat.id); }, Math.max(0, Math.min(quietFor, since + quietMost - wait.now()))) });
   }
 
   function mailKey(row: Said) {
@@ -528,7 +530,7 @@ export function chatPackage(options: Options): Package {
         if (deliver !== give) return;
         for (const [id, { timer }] of timers) {
           if (chatKey !== undefined && !get("select 1 from chats where id=? and key=?", id, chatKey)) continue;
-          clearTimeout(timer); timers.delete(id); hand(id);
+          wait.clear(timer); timers.delete(id); hand(id);
         }
       });
       try { takeOver(db, clock, plugin, selected ? undefined : settings.handover, meta, setMeta, chatOf); } catch (error) { give({ who: "feed", name, channel: name, body: `老玄武认识的${name}会话没接过来：${error instanceof Error ? error.message : String(error)}` }); }
@@ -590,8 +592,7 @@ export function chatPackage(options: Options): Package {
       return () => {
         drops++; deliver = undefined; watchAccount = undefined; relay.disconnect();
         clearInterval(heart); clearTimeout(later); clearTimeout(retry); gap = undefined;
-        for (const { timer } of timers.values()) clearTimeout(timer);
-        timers.clear();
+        for (const { timer } of timers.values()) wait.clear(timer); timers.clear();
         unplug();
       };
     },

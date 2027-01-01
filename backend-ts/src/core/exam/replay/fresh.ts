@@ -67,7 +67,6 @@ export async function freshRun(events:readonly SourceEventLine[], models:Models,
     trace?.attach(hub);
     const db=hub.store;
     const count=(q:string)=>Number(db.get("select count(*) n from "+q)?.n);
-    const pending = new Map<string,{first:number;due:number}>();
     const progress=():Progress=>({received,at:clock.now(),batches:routes.length,tasks:count("todos"),jobs:count("jobs"),
       grants:count("grants"),turns:count("journal where kind='turn'"),errors:count("journal where kind='model_error' or kind='sort' and status='error'"),
       review,unfinished:count("inbox where state in ('new','taken','sorting','oversize')")});
@@ -84,9 +83,8 @@ export async function freshRun(events:readonly SourceEventLine[], models:Models,
     };
     const advance=async(until:number)=>{
       // 一次只取已到期的合批。上一批模型尚未作答时，不把后续原件灌进聊天记录。
-      for(const [key,item] of [...pending].sort((a,b)=>a[1].due-b[1].due)){
-        if(item.due>until) break;
-        clock.set(item.due);channel.flush(key);pending.delete(key);
+      for(let due:number|undefined;(due=channel.nextAt())!==undefined&&due<=until;){
+        clock.set(due);channel.release();
         await settle();
       }
     };
@@ -96,8 +94,7 @@ export async function freshRun(events:readonly SourceEventLine[], models:Models,
       clock.set(at);received++;
       trace?.arrived(line);
       channel.emit(line);
-      const key=line.chat.key,first=pending.get(key)?.first??at;
-      pending.set(key,{first,due:Math.min(at+45000,first+180000)});
+      // 引用在办的事会当场送达，不等合批。
       if(hub.sorting.busy || hub.loop.busy) await settle();
     }
     await advance(Infinity);
