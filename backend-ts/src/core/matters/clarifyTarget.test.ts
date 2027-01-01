@@ -1,7 +1,12 @@
 import { afterEach, expect, test } from "bun:test";
 import type { Bench } from "../exam/bench.ts";
 import { chatDesk } from "../exam/chatDesk.ts";
+import { printOf } from "../gateRows.ts";
+import { subjectVersion } from "../subjects.ts";
+import type { Conversation, Judgment } from "./contracts.ts";
 import { prepareDraft } from "./delivery.ts";
+import { loadMatter, proposeReply } from "./integration.ts";
+import { materialsOf } from "./sources.ts";
 
 let b: Bench;
 afterEach(() => b?.dispose());
@@ -19,7 +24,7 @@ async function scene(text = "帮我把新版部署到测试环境。", more: { e
   return { ...x, e, origin, draft, send, now, target };
 }
 
-for (const text of ["要发布哪个版本？", "收到，要发布哪个版本？", "你好，想确认一下，是发最新的 main 吗？", "是哪个项目的新版？", "版本号是多少？是哪个分支？"])
+for (const text of ["要发布哪个版本？", "收到，要发布哪个版本？", "你好，想确认一下，是发最新的 main 吗？", "是哪个项目的新版？", "版本号是多少？是哪个分支？", "是发main吗？", "是不是发 main", "是最新的v2？"])
   test("写明了环境、还没交付时，照样能问清楚；点头前不发，发出去也还欠着：" + text, async () => {
     const x = await scene(), before = x.target();
     expect(await x.draft(text)).not.toContain("没做");
@@ -33,12 +38,11 @@ for (const text of ["要发布哪个版本？", "收到，要发布哪个版本�
     expect(x.all("select action from grants")).toHaveLength(1);
   });
 
-for (const text of ["已核实并部署成功。", "已经发了 v2，要回滚吗？", "部署好了，你验收一下可以吗？", "我先发 v2 可以吗？", "改成发到生产可以吗？", "要不要发到生产？", "发到开发还是测试？", "换成 v3 行吗？", "另外要不要顺便开权限？", "好的，马上发", "还没发布，晚点给你", "收到", "要发布哪个版本？我这边先部署 v2。", "哪个版本同意上线？", "账号密码是多少？", "明天发可以吗？"])
+for (const text of ["已核实并部署成功。", "已经发了 v2，要回滚吗？", "部署好了，你验收一下可以吗？", "我先发 v2 可以吗？", "改成发到生产可以吗？", "要不要发到生产？", "发到开发还是测试？", "换成 v3 行吗？", "另外要不要顺便开权限？", "好的，马上发", "还没发布，晚点给你", "收到", "要发布哪个版本？我这边先部署 v2。", "哪个版本同意上线？", "账号密码是多少？", "明天发可以吗？", "是最新的v2", "是发main。", "是发main，对吧", "是发main，是哪个分支？", "是main。要发布哪个版本？"])
   test("不只是在问清楚的，仍要先有核实过的交付：" + text, async () => {
     const x = await scene("帮我把新版部署到测试环境。", { environment: "TEST" });
-    const other = text === "发到开发还是测试？";
     expect([text, await x.draft(text)]).toEqual([text, expect.stringContaining("没做")]);
-    expect(other || x.core.gate.open().length === 0).toBe(true);
+    expect(x.core.gate.open()).toEqual([]);
     expect(x.all("select * from matter_outbox")).toEqual([]);
     expect(x.now()).toEqual({ progress: "pending", matter: "open" });
   });
@@ -70,4 +74,55 @@ test("问过以后范围改了、对方又说了话，旧卡点了也不发", as
     b.dispose();
   }
   b = undefined as never;
+});
+
+test("拟稿核对自己也认正文：标成问清版本、写的却是结果、承诺或好几项，一律不出稿", async () => {
+  const x = await scene(), { db } = x, id = "matter:v1:" + db.get("select lower(hex(id)) id from matters")!.id;
+  const plan = (text: string, extra = false) => {
+    const snapshot = loadMatter(db, id), [ob] = snapshot.obligations, { v, rev, matterId, lastSeq, decidedSeq, watermarks } = snapshot;
+    if (extra) snapshot.obligations = [ob, { ...ob, id: "another", deliverableKey: "another" }];
+    const talk: Conversation = { original: ob.beneficiary, current: ob.beneficiary, watermarks, facts: materialsOf(x.core, id), gap: null, request: ob.request,
+      draft: { text, target: ob.beneficiary, basis: { v, rev, matterId, lastSeq, decidedSeq, watermarks }, bindings: [{ obligationId: ob.id, request: ob.request, rev, purpose: "clarify" }] } };
+    const judgment: Judgment = { choice: "attach", candidates: [matterId], reason: "核对", next: { kind: "reply", reason: "确认" }, evidence: [ob.request], operations: [],
+      changes: [{ obligationId: ob.id, request: ob.request, purpose: ob.deliverableKey, proposal: "respond", evidence: [] }] };
+    return proposeReply(db, snapshot, [talk], judgment, 0).proposed.reply!.status;
+  };
+  expect(plan("要发布哪个版本？")).toBe("draft");
+  for (const text of ["已经部署成功。", "好的，马上发", "是发main。", "发到生产可以吗？"]) expect([text, plan(text)]).toEqual([text, "clarify"]);
+  expect(plan("要发布哪个版本？", true)).not.toBe("draft");
+});
+
+test("发送前再认一次正文和责任：内容被换成结果、后来多出一项，点了也不发", async () => {
+  for (const mode of ["照原样", "换成结果", "多出一项"] as const) {
+    const x = await scene(), { db } = x;
+    expect(await x.draft("要发布哪个版本？")).not.toContain("没做");
+    if (mode === "换成结果") {
+      // 连指纹都对得上的假内容，也要被最后一道拦住。
+      const row = db.get("select * from grants where id=1")!, args = JSON.stringify(row.args).includes("要发布哪个版本？") && JSON.parse(String(row.args).replace("要发布哪个版本？", "已经部署成功。"));
+      expect(args).toBeTruthy();
+      const print = printOf(String(row.action), args);
+      db.run("update grants set args=?,print=? where id=1", JSON.stringify(args), print);
+      db.run("update matter_sends set fingerprint=? where grant_id=1", subjectVersion([1, row.action, JSON.stringify(args), print, row.created_at]));
+    }
+    if (mode === "多出一项") {
+      const ob = db.get("select * from matter_obligations")!, copy = { ...ob, id: "another", deliverable_key: "another" };
+      db.insert("matter_obligations", copy);
+    }
+    b.end(); x.core.gate.approve(1); await b.pass(6); x.core.tick();
+    expect([mode, b.world.effects().length]).toEqual([mode, mode === "照原样" ? 1 : 0]);
+    b.dispose();
+  }
+  b = undefined as never;
+});
+
+test("给过长期授权也不自动发，照样出卡等主人点", async () => {
+  const x = await scene(), { db } = x;
+  expect(await x.draft("要发布哪个版本？")).not.toContain("没做");
+  const row = db.get("select * from grants where id=1")!, now = b.clock.now();
+  const y = await scene(); // 换一张干净的桌子，先放好授权再拟稿。
+  y.db.insert("grants", { kind: "standing", action: row.action, spec: JSON.stringify({ action: row.action, args: JSON.parse(String(row.args)), who: ["甲"], times: 9, period: "day", until: "2099-01-01" }), print: "", state: "on", created_at: now, updated_at: now });
+  await y.draft("要发布哪个版本？");
+  b.end(); await b.pass(6);
+  expect(b.world.effects()).toHaveLength(0);
+  expect(y.now().progress).toBe("pending");
 });
