@@ -11,6 +11,8 @@ test("失败原因只有固定几类，认不出的归到 unknown，不带原文
     ['Validation failed for tool "save_todo":\n  - title: 秘密', "bad_arguments"], ["Tool secret_tool not found", "unavailable"],
     ["没做：E12 不是这一轮能用的原件。本轮可用的原件是 E13", "source"], ["没做：T3 没改。E5 还没核实和它有关", "source"],
     ["没做：事项版本已变化，请重新核对", "stale"], ["没做：只有主人可以直接停止", "authority"], ["没做：还没有卡，主人没有东西可点", "precondition"],
+    ["没做：只有主人可以直接停止。原请求人提出业务暂停时，用 guide_job 联系对应的原执行者", "authority"], ["没做：只有主人能直接改变范围、暂停、恢复或结单", "authority"],
+    ["没做：未核实主人向当事人作出的答复", "source"],
     ["没做：这次的活只是查证，原请求要的事还没办", "precondition"], ["这一回合用工具的次数到上限了，先收尾", "limit"],
     ["没做：张三的秘密合同", "refused_unknown"], ["ENOENT: /home/me/secret", "execution"], ["", "unknown"], [null, "unknown"],
   ] as const) {
