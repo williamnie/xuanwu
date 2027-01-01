@@ -1,3 +1,4 @@
+import { unchecked } from "./coverage.ts";
 import type { Core } from "../core.ts";
 import type { Store } from "../db.ts";
 import { matterKey } from "./store.ts";
@@ -16,6 +17,7 @@ export function progress(db: Store, id: string, sourceId: number, reason: string
 
 export function settle(db: Store, id: string) {
   const key = matterKey(id);
+  if (db.get("select 1 "+unchecked+" and m.id=? and l.entity_type='scope_point' limit 1",key)) return;
   db.run(`update matters set state='closed',next_at=null,next_ref=null where id=? and state='open' and decided_seq=last_seq
     and exists (select 1 from matter_obligations where matter_id=?)
     and not exists (select 1 from matter_obligations where matter_id=? and progress not in ('waived','notified','fulfilled'))

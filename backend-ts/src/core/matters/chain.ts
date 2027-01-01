@@ -7,6 +7,7 @@ import { linkMatter, recordFacts } from "./store.ts";
 import { normalizeChat } from "../perception/chat/normalizeChat.ts";
 import { commitDecision, loadMatter, propose } from "./integration.ts";
 
+import { noteParts } from "./coverage.ts";
 import { evidence, readChat } from "./sources.ts";
 import { matchingQuote, readableRequest } from "./supplement.ts";
 import { visibleHistory } from "../knowledge/visibility.ts";
@@ -183,6 +184,7 @@ export class MatterChain {
         intent(db, id, snapshot.rev, "adopt", facts.at(-1)!.actorKey, sources.at(-1)!, null, goal);
       }
       const bind = (kind: string, entityId: string) => linkMatter(db, id, { type: kind, entityId, role: "owner", fromRev: snapshot.rev });
+      for (const [i,f] of facts.entries()) noteParts(db,id,snapshot.rev,sources[i],f);
       bind("inbox", String(mail.id));
       bind(type, String(entity));
     });

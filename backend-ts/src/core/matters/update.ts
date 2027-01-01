@@ -11,6 +11,7 @@ import { loadMatter, saveObligations } from "./integration.ts";
 import { linkMatter, matterKey, recordFacts } from "./store.ts";
 import type { ChatFact, Obligation } from "./contracts.ts";
 import { subjectVersion } from "../subjects.ts";
+import { missingPart, noteParts } from "./coverage.ts";
 import { supplement } from "./supplement.ts";
 import { continueRelease } from "./releaseFollowup.ts";
 import { continueOwner } from "./ownerFollowup.ts";
@@ -165,6 +166,14 @@ function apply(core: Core, turn: Turn, args: Args) {
     return { text: supplement(core,turn,f,sourceId,args) };
   }
   if (op === "ignore") {
+    if (args.segmentId) {
+      const {matterId,rev,segmentId}=args;
+      if (!matterId || !rev || !missingPart(db,matterId,rev,sourceId,segmentId) || !f.segments?.some(s=>s.id===segmentId && s.text.trim()))
+        throw new Refused("要略过某段，请先核对当前原件、事项版本和未登记的分句");
+      linkMatter(db,matterId,{type:"scope_explained",entityId:String(sourceId),role:segmentId,fromRev:rev});
+      settle(db,matterId);
+      return "只略过指定背景分句，不影响其他责任";
+    }
     db.run("update source_events set analysis='ignored' where id=? and analysis='pending'", sourceId);
     return "已核对这条消息，不改变现有事项";
   }
@@ -224,7 +233,9 @@ function apply(core: Core, turn: Turn, args: Args) {
         responsibleKey, dueAt: null, progress: "pending", evidence: [], ...(target ? { target } : {}) };
       intent(db, id, rev, "adopt", f.actorKey, sourceId, null, goal, request.segmentId);
     }
-    saveObligations(db, id, [{ ...ob, dueAt: check ?? ob.dueAt, dueWords: args.dueWords ?? ob.dueWords }]);
+    noteParts(db,id,rev,sourceId,f);
+    const later = turn.from==="self" && turn.channel==="承诺复查" && request.segmentId && !ob.dueAt ? now+3600000 : null;
+    saveObligations(db, id, [{ ...ob, dueAt: check ?? ob.dueAt ?? later, dueWords: args.dueWords ?? ob.dueWords }]);
   } else if (op === "reschedule") {
     if (!ob && !(f.origin === "owner" && !snap.obligations.length && check)) throw new Refused("没有唯一可改期的责任");
     if (ob) saveObligations(db, id, [{ ...ob, dueAt: check ?? ob.dueAt, dueWords: args.dueWords ?? ob.dueWords }]);
