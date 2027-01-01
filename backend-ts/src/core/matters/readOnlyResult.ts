@@ -5,7 +5,7 @@ import { evidence, readChat } from "./sources.ts";
 import { matterKey } from "./store.ts";
 
 // 查证类的活只能交代“查清了什么”。所以反过来认：每一句都能确认是在问情况，才算查完即办完；拿不准的一律还欠着。
-const act = /发布|部署|上线|发版|上(?=\s*(?:dev|test|prod|uat|stag|qa|测试|生产|正式|预发))|合并|合入|回滚|重启|修|改|升级|迁移|调整|优化|完善|重构|开发|实现|接入|新增|增加|添加|加[上个一]|删|移除|去掉|替换|恢复|创建|开通|授权|权限|配置一?下|设置|变成|换|推|切|发(?![现生])|处理|解决|搞定|弄|付款|退款|转账|下单|预[订约]|报销|转告|转达|通知|安排|登记|\b(?:deploy|release|publish|ship|merge|push|roll ?back|fix|implement|add|remove|delete|restart|upgrade|migrate|change|update|make)/iu;
+export const act = /发布|部署|上线|发版|上(?=\s*(?:dev|test|prod|uat|stag|qa|测试|生产|正式|预发))|合并|合入|回滚|重启|修|改|升级|迁移|调整|优化|完善|重构|开发|实现|接入|新增|增加|添加|加[上个一]|删|移除|去掉|替换|恢复|创建|开通|授权|权限|配置一?下|设置|变成|换|推|切|发(?![现生])|处理|解决|搞定|弄|付款|退款|转账|下单|预[订约]|报销|转告|转达|通知|安排|登记|\b(?:deploy|release|publish|ship|merge|push|roll ?back|fix|implement|add|remove|delete|restart|upgrade|migrate|change|update|make)/iu;
 const subject = /(?:流程|流水线|步骤|方案|计划|状态|进度|情况|记录|日志|时间|日期|结果|原因|路径|文档|说明|版本|范围|规范|要求|影响|风险|差异|配置|内容|数据|列表|故障|异常|报错|错误|修改|更新|\b(?:status|logs?|paths?|plan|notes|process|failures?|errors?|versions?|results?))[\s。.!！?？]*$/iu;
 const wonder = /为什么|为何|怎么(?!还|不|没|又)|怎样|如何|什么|哪|几[号点天个次]|多久|多少|何时|是否|是不是|有没有|能否|能不能|谁|[了过]吗|[了过]没有?[？?]?$|有[^，,]{0,8}吗|\b(?:what|why|how|when|where|which|who|whether|if)\b/iu;
 const lead = /^(?:去|来|一起)?(?:调研|调查|了解|知道|查(?!收|封|杀)|核[对实查]|确认|排查|检查|看(?!着|情况|板)|评估|说明|解释|梳理|分析|比较|对比|统计|告诉我|check|investigate|find out|look into|explain|compare|tell me)\s*(?:一?下|一?看|清楚?|到|了)*\s*/iu;
@@ -13,7 +13,7 @@ const polite = /^(?:@\S+\s*|\d{1,2}\s*[.、:：)）]\s*|请|麻烦|劳烦|辛苦
 const filler = /^(?:你好|您好|在吗|在不在|hi|hello|谢谢[你您啦了]?|多谢|感谢|辛苦了?|急|不急|有空的?时候?|[\p{Script=Han}]{1,3}(?:哥|姐|总|老师|工))[~～\s]*$/iu;
 const wants = /请|麻烦|帮|替|把|给|需要|必须|应该|希望|记得|别|不要|能|可以|想|尽快|赶紧|要/u;
 const background = /(?:[了过]|失败|报错|异常|不了|不开|不对|不上|不一致)$|^(?:刚才?|昨天|之前|上次)/u;
-const clauses = /[，,。；;！!\n]|(?<=[？?])|(?<!合)并且?|然后|接着|同时|以及|顺便|另外|之后|(?<!最)后(?!的|台|端|面|续)|再(?!次)|就(?!是|行|好)|\b(?:and|then)\b/iu;
+export const clauses = /[，,。；;！!\n]|(?<=[？?])|(?<!合)并且?|然后|接着|同时|以及|顺便|另外|之后|(?<!最)后(?!的|台|端|面|续)|再(?!次)|就(?!是|行|好)|\b(?:and|then)\b/iu;
 
 type Meaning = "asks" | "told" | "nothing" | "unsure";
 function meaning(raw: string): Meaning {

@@ -74,7 +74,7 @@ export function scopeLine(core:Core,id:string,source:number,rev:number,part:stri
 }
 
 /** 这些信号只能要求主脑再核实，不能证明有授权、已完成或需要向对方承诺。 */
-function possibleFault(text:string) {
+export function possibleFault(text:string) {
   const line=text.replace(/https?:\/\/\S+/gi,"").split(/\n> 引用 /)[0];
   if (/(?:已经?|已)(?:确认)?(?:修复|解决|恢复正常|正常|无需再查)|(?:没有|没|无)问题|并非故障|不再复现/u.test(line)
       && !/(?:但|又|仍|还是|依旧|再次)/u.test(line)) return false;

@@ -13,7 +13,8 @@ import { advance, hasDraft, progress, settle } from "./lifecycle.ts";
 import { sameEvidenceBase as sameRequest } from "../communication/replies/evidence.ts";
 import { belongs, matchesTarget } from "./binding.ts";
 import { answeredByLooking } from "./readOnlyResult.ts";
-import { acknowledgement, checkDraftScope } from "./draftScope.ts";
+import { acknowledgement, checkDraftScope, claimsResult } from "./draftScope.ts";
+import { stillOwed } from "./pendingWork.ts";
 import { confirmed, reference, sameTarget } from "./decisions/evidence.ts";
 import { MATTER_VERSION, type AnswerBinding, type Conversation, type Obligation, type Basis, type Address, type DeliveryFact, type Fact, type Judgment, type ReplyBinding } from "./contracts.ts";
 
@@ -208,6 +209,9 @@ export function prepareDraft(core: Core, item: Request, text: string): Plan {
     if ((item.job || ob.target || ids.length > 1) && !delivery) throw new Refused("交付尚未核实，请先确认实际结果和版本");
     const risk = sourceRisk(db,id,ob,delivery?.occurredAt ?? 0);
     if (risk) throw new Refused(risk);
+    // 没有办成的凭据：可以问清楚、说进展，发出去也还欠着；说办好了就不出稿。
+    const owed = !delivery && stillOwed(core,id,ob,item.todo);
+    if (owed && claimsResult(text)) throw new Refused("这件事还没有核实过的结果，不能跟对方说办好了。可以问清楚或说明进展；真办完再交代结果");
     const deliveryId = delivery?.source === "delivery" ? delivery.ref.slice("delivery:".length) : undefined;
     const job = deliveryId ? db.get("select job_id from deliveries where delivery_id=? and attempt_id=?",deliveryId,delivery!.attemptRef)?.job_id
       : delivery?.mode === "result" ? Number(delivery.nativeId.slice(1)) : undefined;
@@ -215,7 +219,7 @@ export function prepareDraft(core: Core, item: Request, text: string): Plan {
       throw new Refused("这次任务与交付不一致，请核对当前版本");
     const binding: ReplyBinding | AnswerBinding = { obligationId: ob.id, request: ob.request, rev,
       ...(delivery ? { purpose: "notify", delivery: evidence(delivery), attemptRef: delivery.attemptRef }
-        : { purpose: acknowledgement(text) ? "respond" : "answer" }) };
+        : { purpose: owed || acknowledgement(text) ? "respond" : "answer" }) };
     parts.push({ job, deliveryId, delivery, fingerprint: subjectVersion(ob) });
     bindings.push(binding);
     changes.push({ obligationId: ob.id, request: ob.request, purpose: ob.deliverableKey, proposal: delivery ? "deliver" : "respond",
