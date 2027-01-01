@@ -174,3 +174,23 @@ test("提示说写一个简单问题就行，平常的问法就得真能过；�
   expect(ok.filter(one => !onlyAsksWhich(one))).toEqual([]);
   expect(no.filter(one => onlyAsksWhich(one))).toEqual([]);
 });
+
+test("问的是哪一版验收过、发过，句号结尾也算在问，给出怎么改；原来的拦法不变", async () => {
+  const x = await scene();
+  for (const text of ["是下午的发布吗？早上的也要一起上吗？麻烦确认下测试环境验收通过的是哪一版。", "测试环境验收通过的是哪一版", "上次部署成功的是哪个版本。", "已经修好的是哪个分支，要一起发吗"]) {
+    const said = await x.draft(text);
+    expect([text, said]).toEqual([text, expect.stringContaining("交付尚未核实")]);
+    expect([text, said]).toEqual([text, expect.stringMatching(retry)]);
+  }
+  expect(x.core.gate.open()).toEqual([]);
+});
+
+test("说了结果或答应了要做，后面再带一句问话，也不提这条路", async () => {
+  const x = await scene();
+  for (const text of ["已经部署好了，验收通过的是哪一版？", "测试环境验收通过了。要发布哪个版本？", "我已经发布成功的是哪一版", "修好了，是哪个分支？", "好的，马上发，要发哪个版本？", "我今晚部署。是哪一版？", "稍后给你发上去，要哪个分支？", "我会处理好的，你要哪一版？"]) {
+    const said = await x.draft(text);
+    expect([text, said]).toEqual([text, expect.stringContaining("没做")]);
+    expect([text, said]).toEqual([text, expect.not.stringMatching(retry)]);
+  }
+  expect(x.core.gate.open()).toEqual([]);
+});

@@ -1,6 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
 import type { Bench } from "../exam/bench.ts";
 import { chatDesk } from "../exam/chatDesk.ts";
+import { buildTools } from "../tools.ts";
 
 let b: Bench;
 afterEach(() => b?.dispose());
@@ -190,4 +191,15 @@ test("没有建议也没有补充的几件请求，新建待办照旧：登记�
   await x.track(one, "核对标题");
   expect(await x.save("核对标题")).toContain("T1");
   expect(under(x as never, 1)).toEqual(["核对标题"]);
+});
+
+test("一轮有几条来信，改已有的待办也要填依据的那条；工具说明里事先写明", async () => {
+  const x = await chatDesk(); b = x.b;
+  const { ids: [one, two] } = await x.receive(["帮我核对首页的标题", "帮忙看下合同"]);
+  await x.track(one, "核对标题"); await x.save("核对标题", { sourceId: one });
+  await x.track(two, "核对合同"); await x.save("核对合同", { sourceId: two });
+  expect(await x.use("save_todo", { id: "T1", want: "标题和副标题都核对" })).toContain("sourceId");
+  expect(await x.use("save_todo", { id: "T1", sourceId: one, want: "标题和副标题都核对" })).not.toContain("没做");
+  const fields = (buildTools(x.core).find(tool => tool.name === "save_todo")!.parameters as { properties: Record<string, { description?: string }> }).properties;
+  expect(fields.id.description).toMatch(/几条来信.*sourceId/su);
 });
