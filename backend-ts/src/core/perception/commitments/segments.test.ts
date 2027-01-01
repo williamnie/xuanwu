@@ -139,3 +139,59 @@ test("旧原件重放只补位置信息，不会篡改旧引用或被判冲突",
   expect(db.get("select conflict from knowledge_sources")!.conflict).toBe(0);
   expect(scan()?.summary).toContain(second);
 });
+
+async function unclaimed(text:string, audience:"addressed"|"group"|"direct"="addressed") {
+  b=await bench();
+  const {core,clock}=b,db=core.store;
+  core.plug({id:"chat-test",actions:[],matterText:()=>text,matterAudience:()=>audience});
+  const turn=await b.turn("other",text);
+  const f:ChatFact={v:1,source:"chat-test",accountKey:"me",nativeId:"ask",revision:"1",chatKey:"c",kind:"chat",direction:"incoming",
+    origin:"other",actorKey:"p",recipientKey:"me",text,occurredAt:clock.now(),receivedAt:clock.now(),ref:"msg:ask",segments:segments(text)};
+  core.chain.receive(f);
+  core.chain.associate(turn.mails[0].id,[f]);
+  const sourceId=db.get("select id from source_events")!.id;
+  const scan=()=>{
+    b.end();
+    clock.set(clock.now()+11*MINUTE);scanCommitments(core);
+    const mail=db.get<Mail>("select * from inbox where channel='承诺复查' and state='new'")!;
+    expect(mail).toBeDefined();
+    core.inbox.take([mail.id]); core.inbox.read([mail.id]);
+    const t:Turn={id:core.journal.newTurn("复核"),name:mail.name,channel:mail.channel,from:"self",mails:[mail],followsUp:false,did:[],tools:0,startedAt:clock.now()};
+    core.loop.current=t;
+    return {t,summary:commitmentContext(core,t)};
+  };
+  return {core,db,f,turn,sourceId,scan};
+}
+const two="1: 制作中分享页看不到鼠标和实时进度 2: 制作后回放状态错乱，第二个视频直接跳到完成态";
+for(const ignore of [true,false])test("有明确当事人的两个故障，尚未建单的原件也须逐项核实 "+ignore,async()=>{
+  const {db,core,f,sourceId,turn,scan}=await unclaimed(two);
+  if (ignore) {
+    const skip={sourceId,operation:"ignore" as const,reason:"只是描述两个场景，未另行委托"};
+    expect(()=>updateMatter(core,turn,{...skip,segmentId:"1"})).toThrow();
+    expect(()=>updateMatter(core,turn,skip)).toThrow();
+  }
+  expect(db.get("select analysis from source_events")!.analysis).toBe("attached");
+  const {canonical_id:mid}=db.get("select canonical_id from matter_refs")!;
+  if (ignore) expect(()=>updateMatter(core,turn,{sourceId,matterId:mid,rev:1,segmentId:"2",operation:"ignore",reason:"没有授权派单"})).toThrow();
+  core.chain.receive(f);
+  const {summary,t}=scan();
+  for(const segmentId of ["1","2"]){
+    expect(summary).toContain('"segmentId":"'+segmentId+'"');
+    updateMatter(core,t,{operation:"track",sourceId,matterId:mid,rev:1,segmentId,goal:segmentId==="1"?first:second,reason:"需查证"});
+  }
+  expect(db.all("select * from matter_obligations where progress='pending' and due_at>?",b.clock.now())).toHaveLength(2);
+  expect(db.all("select id from grants")).toHaveLength(0);
+  expect(db.all("select id from jobs")).toHaveLength(0);
+  expect(db.all("select id from todos")).toHaveLength(0);
+});
+test("真正的说明和引用的旧问题均可略过，不凭内容把别人的事接过来",async()=>{
+  const {db,core,turn,sourceId}=await unclaimed("1: 已知信息 2: 对照图片\n> 引用 同事："+two);
+  updateMatter(core,turn,{sourceId,operation:"ignore",reason:"对照材料"});
+  expect(db.get("select analysis from source_events")!.analysis).toBe("ignored");
+  expect(db.all("select * from matters")).toHaveLength(0);
+});
+test("没有定向点名的群聊不自动建立核对事项",async()=>{
+  const {db,core,turn,sourceId}=await unclaimed(two,"group");
+  updateMatter(core,turn,{sourceId,operation:"ignore",reason:"另一个人负责"});
+  expect(db.all("select * from matters")).toHaveLength(0);
+});
