@@ -108,3 +108,86 @@ test("别的原件只是客气话，或就是这件事的补充，照旧能问�
   }
   b = undefined as never;
 });
+
+/** 对方补了一句资料，已核实归到原来那件事；同一轮可能还有别的请求。 */
+async function extra(more: string[] = []) {
+  const x = await chatDesk(); b = x.b;
+  const { ids: [first] } = await x.receive(["帮我核对首页的标题"]);
+  await x.track(first, "核对标题");
+  await x.save("核对标题", { sourceId: first });
+  const { ids: [note, ...rest] } = await x.receive(["标题在左上角，字是蓝色的", ...more]);
+  const matterId = "matter:v1:" + x.db.get("select lower(hex(id)) id from matters")!.id;
+  expect(await x.use("update_matter", { operation: "supplement", sourceId: note, matterId, rev: 1, reason: "补充资料" })).toContain("已补充");
+  const scope = () => ({ matters: x.all("select id,state,rev,goal from matters"), owed: x.all("select * from matter_obligations"), grants: x.all("select * from grants"), jobs: x.all("select * from jobs") });
+  return { ...x, first, note, rest, scope };
+}
+const unsure = { text: "标题是用蓝色还是黑色？", about: "标题颜色", choices: ["蓝色", "黑色"] };
+const steps = [{}, { next: undefined, next_step: undefined }, { next: "do_now", next_step: "先看" }];
+
+test("混着变更建议或补充资料时，不填编号也不能新建待办；填了那件请求自己的编号照常", async () => {
+  for (const [kind, open] of [["建议", () => scene(["帮忙看下合同"])], ["补充", () => extra(["帮忙看下合同"])]] as const)
+    for (const tracked of [true, false]) {
+      const x = await open(), [other] = x.rest;
+      if (tracked) await x.track(other, "核对合同");
+      const before = x.snapshot();
+      for (const step of steps) {
+        const said = await x.save("先确认 v2 的发布范围", step);
+        expect([kind, tracked, said]).toEqual([kind, tracked, expect.stringContaining("没做")]);
+        expect(said).toMatch(/sourceId/);
+      }
+      expect(x.snapshot()).toEqual(before);
+      if (tracked) {
+        expect(await x.save("核对合同", { sourceId: other })).toContain("T2");
+        expect(under(x as never, 2)).toEqual(["核对合同"]);
+      }
+      b.dispose();
+    }
+  b = undefined as never;
+});
+
+test("补充资料和别的请求混在一轮，不填编号的提问同样不收；填了请求自己的编号照常", async () => {
+  const x = await extra(["帮忙看下合同"]), [other] = x.rest;
+  await x.track(other, "核对合同");
+  const before = x.snapshot();
+  expect(await x.use("ask_owner", unsure)).toContain("没做");
+  expect(await x.use("tell_owner", { ...unsure, reply: "choose" })).toContain("没做");
+  expect(x.snapshot()).toEqual(before);
+  expect(await x.use("ask_owner", { text: "合同什么时候看？", about: "时间", choices: ["现在", "晚点"], sourceId: other })).not.toContain("没做");
+  expect(under(x as never, 2)).toEqual(["核对合同"]);
+});
+
+test("拿补充资料的编号去提问或另建待办，仍然拒绝，如实说它是补充和下一步；照着做，题挂在原来那件事名下", async () => {
+  const x = await extra(), before = x.snapshot();
+  for (const said of [await x.use("ask_owner", { ...unsure, sourceId: x.note }), await x.use("tell_owner", { ...unsure, reply: "choose", sourceId: x.note }), await x.save("改标题", { sourceId: x.note })]) {
+    expect(said).toContain("没做");
+    expect(said).toContain("E" + x.note);
+    expect(said).toContain("补充");
+    expect(said).not.toContain("建议");
+    expect(said).toMatch(/ask_owner.*去掉.*sourceId/su);
+    expect(said.length).toBeLessThan(200);
+  }
+  expect(x.snapshot()).toEqual(before);
+  const scope = x.scope();
+  expect(await x.use("ask_owner", unsure)).not.toContain("没做");
+  expect(under(x as never, 2)).toEqual(["核对标题"]);
+  expect(x.scope()).toEqual(scope);
+  expect(await x.use("save_todo", { id: "T1", sourceId: x.note, known: "标题在左上角，蓝色" })).not.toContain("没做");
+});
+
+test("补充资料旁边还有别的请求时，不教它去掉编号，改成先如实告诉主人", async () => {
+  const x = await extra(["帮忙看下合同"]);
+  await x.track(x.rest[0], "核对合同");
+  const said = await x.use("ask_owner", { ...unsure, sourceId: x.note });
+  expect(said).toContain("补充");
+  expect(said).not.toContain("去掉");
+  expect(said).toMatch(/tell_owner.*just_fyi/su);
+  expect(await x.use("tell_owner", { text: unsure.text, reply: "just_fyi", sourceId: x.note })).not.toContain("没做");
+});
+
+test("没有建议也没有补充的几件请求，新建待办照旧：登记了哪件就归哪件", async () => {
+  const x = await chatDesk(); b = x.b;
+  const { ids: [one] } = await x.receive(["帮我核对首页的标题", "帮忙看下合同"]);
+  await x.track(one, "核对标题");
+  expect(await x.save("核对标题")).toContain("T1");
+  expect(under(x as never, 1)).toEqual(["核对标题"]);
+});
