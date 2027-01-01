@@ -168,3 +168,30 @@ test("沟通名义不能替代真正的敏感审批 "+target,async()=>{
   expect(await x.use("update_matter",{operation:"respond",...x.args(r.id),reason:"没有得到正式许可"})).toContain("没做");
   expect(x.current().next_kind).toBe("ask_owner");
 });
+
+for (const choices of [["先修上次的问题，晚一点再讲解","现在先听同事宣讲新流程，之后再修问题"],["先讲解一下新功能，再修 bug","先修 bug，修完再做介绍"]])
+test("讲解先后顺序可由主人在原单聊表态，插入的故障现象仍独立保留 "+choices[0],async()=>{
+  const x=await fixture({text:"同事想给你介绍新流程，要先修问题，还是先听他讲？",choices,about:"沟通顺序"},
+    "现在给你讲一下新功能，还是你先修一下前面的问题？");
+  await x.say("我找一下设备");
+  const symptom=await x.say("昨天这个位置就一直卡住，今天还是原样",false);
+  const before=x.db.get("select * from source_events where id=?",symptom.id);
+  const r=await x.say("可以了，来吧");
+  expect(answeredQuestionHints(x.core,r.t)).toHaveLength(2);
+  expect(await x.use("update_matter",{...x.args(r.id),operation:"respond",reason:"已明确选择先听讲解"})).not.toContain("没做");
+  expect(x.db.get("select * from source_events where id=?",symptom.id)).toEqual(before);
+  expect(x.db.all("select * from grants")).toHaveLength(0);
+  expect(x.current().state).toBe("open");
+  expect(x.current().next_kind).toBe("wait_for");
+});
+
+for (const line of ["还是卡住了，帮我再发一版","还是卡住，先别讲了","不要开会，先把问题处理了","还是有问题，需要付款","能先给我修一下吗？"])
+test("补充中有真正的新要求不能当作会前闲聊 "+line,async()=>{
+  const x=await fixture();
+  await x.say("我先准备一下");
+  await x.say(line,false);
+  const answer=await x.say("好，来吧");
+  expect(answeredQuestionHints(x.core,answer.t)).toHaveLength(0);
+  expect(await x.use("update_matter",{operation:"respond",...x.args(answer.id),reason:"无法确认"})).toContain("没做");
+  expect(x.current().next_kind).toBe("ask_owner");
+});
