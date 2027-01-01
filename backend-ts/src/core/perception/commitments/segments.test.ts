@@ -22,7 +22,7 @@ test("序号可以标明验收点，不拆时间、版本和链接",()=>{
   expect(segments("1:10 发布 2:30 复查 1.2 2.3 https://a.invalid/1:abc/2:def")).toBeUndefined();
 });
 
-async function setup(explicit=true, body="1: "+first+"。2: "+second) {
+async function setup(explicit=true, body="1: "+first+"。2: "+second, goal="修复实时画面") {
   const text=new Map([["ask",body]]);
   b=await bench();
   const {core,clock}=b,db=core.store;
@@ -32,7 +32,7 @@ async function setup(explicit=true, body="1: "+first+"。2: "+second) {
     kind:"chat",direction:"incoming",origin:"other",actorKey:"p",recipientKey:"me",text:body,occurredAt:clock.now(),receivedAt:clock.now(),
     ref:"msg:ask",segments:segments(body)};
   const [sourceId]=recordFacts(db,[fact],{inboxIds:[turn.mails[0].id]});
-  updateMatter(core,turn,{operation:"track",sourceId,segmentId:explicit?"1":undefined,goal:"修复实时画面",reason:"只处理第一项"});
+  updateMatter(core,turn,{operation:"track",sourceId,segmentId:explicit?"1":undefined,goal,reason:"只处理第一项"});
   b.end();
   const mid=db.get("select canonical_id from matter_refs")!.canonical_id;
   const scan=()=>{
@@ -102,8 +102,8 @@ test("原任务已暂停、原件已失权和撤回均不再暴露",async()=>{
   expect(commitmentContext(core,review.t)).not.toContain(second);
 });
 
-test("同一原件两项共用环境，验收 J1 只跟 T1，指定另一责任也不得串用",async()=>{
-  const {core,db,sourceId,mid,scan}=await setup();
+for(const informational of [true,false])test("同一原件两项共用环境，J1 只跟 T1，指定另一责任也不得串用。只要核对的查完算交付，要修的不算 "+informational,async()=>{
+  const {core,db,sourceId,mid,scan}=await (informational ? setup(true,"1: 核对制作中分享的实时画面。2: 核对制作完成后的回放进度","核对实时画面") : setup());
   const {linkMatter}=await import("../../matters/store.ts");
   const {acceptDelivery}=await import("../../matters/delivery.ts");
   const review=scan()!;
@@ -116,8 +116,14 @@ test("同一原件两项共用环境，验收 J1 只跟 T1，指定另一责任�
   for (const [type,entityId,role] of [["inbox",origin.id,"owner"],["todo",tid,"owner"],["job",job,"owner"],["obligation_todo",tid,rows[0].id]] as const)
     linkMatter(db,mid,{type,entityId:String(entityId),role,fromRev:1});
   expect(acceptDelivery(core,{origin,job,todo:tid,obligationId:rows[1].id})).toBeUndefined();
-  expect(acceptDelivery(core,{origin,job,todo:tid})).toBe(rows[0].id);
-  expect(db.all("select progress from matter_obligations order by rowid")).toEqual([{progress:"delivered"},{progress:"pending"}]);
+  expect(acceptDelivery(core,{origin,job,todo:tid})).toBe(informational ? rows[0].id : undefined);
+  expect(db.all("select progress from matter_obligations order by rowid")).toEqual([{progress:informational?"delivered":"pending"},{progress:"pending"}]);
+  // J1 只办 T1。没核实的结果不能拟给它，更不能改挂到另一项上。
+  const {prepareDraft}=await import("../../matters/delivery.ts");
+  for(const obligationId of [rows[1].id,...(informational?[]:[rows[0].id,undefined])])
+    for(const text of ["第一项还在排查，进展再同步。","测试环境上线了。"])
+      expect(()=>prepareDraft(core,{origin,job,todo:tid,obligationId},text)).toThrow();
+  expect(db.all("select * from matter_outbox")).toEqual([]);
 });
 
 test("已有任务的复核不能用另一个文案给同一分句重复登记，不能批准原任务自动扩项",async()=>{
