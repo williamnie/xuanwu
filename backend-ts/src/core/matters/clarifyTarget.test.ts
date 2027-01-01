@@ -129,3 +129,40 @@ test("给过长期授权也不自动发，照样出卡等主人点", async () =>
   expect(b.world.effects()).toHaveLength(0);
   expect(y.now().progress).toBe("pending");
 });
+
+const retry = /draft_reply.*一个.*(?:项目|分支|版本)/su;
+test("想问清却写得太杂被拦时，说明可以只问一个简单问题再交一次；照着做能出卡，仍要主人点", async () => {
+  const x = await scene();
+  for (const text of ["这次是发新版还是旧版？测试环境和生产环境都要发吗？验收由谁来做？", "要发布哪个版本？发到哪个环境？", "版本定了吗，明天发可以吗？"]) {
+    const said = await x.draft(text);
+    expect([text, said]).toEqual([text, expect.stringContaining("交付尚未核实")]);
+    expect([text, said]).toEqual([text, expect.stringMatching(retry)]);
+    expect(said.length).toBeLessThan(200);
+  }
+  expect(x.core.gate.open()).toEqual([]);
+  expect(x.now()).toEqual({ progress: "pending", matter: "open" });
+  expect(await x.draft("要发布哪个版本？")).not.toContain("没做");
+  expect(x.core.gate.row(1).state).toBe("card");
+  expect(b.world.effects()).toHaveLength(0);
+});
+
+test("不是在问、说了结果，或者简单问了也过不去的，不提这条路", async () => {
+  const x = await scene();
+  for (const text of ["已核实并部署成功。", "好的，马上发", "是发main。", "部署好了，你验收一下可以吗？"]) {
+    const said = await x.draft(text);
+    expect([text, said]).toEqual([text, expect.stringContaining("没做")]);
+    expect([text, said]).toEqual([text, expect.not.stringMatching(retry)]);
+  }
+  const ask = "这次是发新版还是旧版？测试环境和生产环境都要发吗？", message = (item: object) => { try { prepareDraft(x.core, item as never, ask); return "过了"; } catch (error) { return String(error); } };
+  expect(message({ origin: x.origin })).toMatch(retry);
+  const job = x.db.insert("jobs", { kind: "code", task: "发布", todo: 1, state: "done", result: "好了", by_owner: 0, started_at: 1, ended_at: 2 });
+  for (const more of [{ job }, { issue: 7 }, { todo: 1 }]) expect(message({ origin: x.origin, ...more })).not.toMatch(retry);
+  const turn = x.core.loop.current!;
+  await x.receive(["我问问看"], { origin: "owner" }); // 主人已经跟对方说过话，再简单的问法也要先核对。
+  x.core.loop.current = turn;
+  expect(message({ origin: x.origin })).not.toMatch(retry);
+  x.db.run("delete from source_events where origin='owner'");
+  expect(message({ origin: x.origin })).toMatch(retry);
+  x.db.insert("matter_obligations", { ...x.db.get("select * from matter_obligations")!, id: "another", deliverable_key: "another" });
+  expect(message({ origin: x.origin, obligationId: String(x.db.get("select id from matter_obligations where id!='another'")!.id) })).not.toMatch(retry);
+});
